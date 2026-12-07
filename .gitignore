@@ -1,0 +1,35 @@
+# Python & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Frontend build & dependencies
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+frontend/next-env.d.ts
+*.tsbuildinfo
+
+# Databases
+*.db
+*.sqlite3
+
+# Large raw, interim, and processed datasets (reproducible via src/ pipeline)
+data/raw/
+data/interim/
+data/processed/*.parquet
+
+# Trained binary model weights & legacy directories (reproducible via src.models.train_all)
+*.joblib
+*.pkl
+artifacts/models/
+models/
+metadata/
+scalers/
+archive/

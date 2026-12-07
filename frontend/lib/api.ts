@@ -1,0 +1,53 @@
+import type {
+  BatteryHistoryResponse,
+  BatteryListItem,
+  BatteryOverviewResponse,
+  ModelPerformanceResponse,
+  PredictionResponse,
+} from "./types";
+
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, init);
+  if (!res.ok) {
+    let detail = "";
+    try {
+      detail = JSON.stringify(await res.json());
+    } catch {
+      /* ignore non-JSON */
+    }
+    throw new Error(`${res.status} ${res.statusText} ${detail}`.trim());
+  }
+  return (await res.json()) as T;
+}
+
+export const getHealth = (signal?: AbortSignal) =>
+  request<{ status: string; dataset: string; models: Record<string, unknown> }>("/api/health", { signal });
+
+export const getBatteries = (signal?: AbortSignal) =>
+  request<{ dataset: string; batteries: BatteryListItem[] }>("/api/batteries", { signal }).then((r) => r.batteries);
+
+export const getBatteryOverview = (batteryId: string, cycleIdx?: number, signal?: AbortSignal) => {
+  const qs = cycleIdx ? `?cycle_idx=${cycleIdx}` : "";
+  return request<BatteryOverviewResponse>(`/api/battery/${encodeURIComponent(batteryId)}/overview${qs}`, { signal });
+};
+
+export const getBatteryHistory = (batteryId: string, cycleIdx?: number, signal?: AbortSignal) => {
+  const qs = cycleIdx ? `?cycle_idx=${cycleIdx}` : "";
+  return request<BatteryHistoryResponse>(`/api/battery/${encodeURIComponent(batteryId)}/history${qs}`, { signal });
+};
+
+export const predictBattery = (
+  body: { battery_id: string; horizon_cycles: number; cycle_idx?: number; step_index?: number },
+  signal?: AbortSignal,
+) =>
+  request<PredictionResponse>("/api/battery/predict", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+export const getModelPerformance = (signal?: AbortSignal) =>
+  request<ModelPerformanceResponse>("/api/models/performance", { signal });

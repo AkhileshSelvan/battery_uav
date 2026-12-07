@@ -1,0 +1,120 @@
+"""FastAPI REST API routes for the NASA-Only Battery Predictive Intelligence Platform."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from backend.db.database import get_db
+from backend.db.models import PredictionHistory
+from backend.schemas.api_schemas import ExplanationRequest, PredictCycleRequest
+from backend.services.nasa_service import NasaBatteryService
+from src.nlp.explanation_engine import generate_explanation
+
+
+router = APIRouter(prefix="/api")
+service = NasaBatteryService()
+
+
+@router.get("/health")
+def api_health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "dataset": "NASA PCoE Li-ion Battery Aging Dataset",
+        "models": service.registry.status_summary(),
+    }
+
+
+@router.get("/batteries")
+def list_batteries() -> dict[str, Any]:
+    return {"dataset": "nasa_pcoe", "batteries": service.list_batteries()}
+
+
+@router.get("/batteries/compare")
+def compare_batteries() -> dict[str, Any]:
+    return {"dataset": "nasa_pcoe", "batteries": service.list_batteries()}
+
+
+@router.get("/battery/{battery_id}/overview")
+def battery_overview(
+    battery_id: str,
+    cycle_idx: int | None = Query(default=None, ge=1),
+    step_index: int | None = Query(default=None, ge=0),
+) -> dict[str, Any]:
+    try:
+        return service.get_battery_overview(battery_id, cycle_idx=cycle_idx, step_index=step_index)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/battery/{battery_id}/history")
+def battery_history(
+    battery_id: str,
+    cycle_idx: int | None = Query(default=None, ge=1),
+) -> dict[str, Any]:
+    try:
+        return service.get_battery_history(battery_id, cycle_idx=cycle_idx)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/battery/predict")
+def predict_battery_all(req: PredictCycleRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        return service.predict_all(
+            db,
+            req.battery_id,
+            horizon_cycles=req.horizon_cycles,
+            cycle_idx=req.cycle_idx,
+            step_index=req.step_index,
+            required_energy_wh=req.required_energy_wh,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/explanations/generate")
+def explanations_generate(req: ExplanationRequest) -> dict[str, Any]:
+    try:
+        return generate_explanation(req.category, req.payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/models/performance")
+def models_performance() -> dict[str, Any]:
+    return service.get_model_performance()
+
+
+@router.get("/predictions/history")
+def predictions_history(
+    battery_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    q = db.query(PredictionHistory).order_by(PredictionHistory.id.desc())
+    if battery_id:
+        q = q.filter(PredictionHistory.battery_id == battery_id)
+    rows = q.limit(limit).all()
+    return {
+        "history": [
+            {
+                "id": r.id,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "battery_id": r.battery_id,
+                "prediction_type": r.prediction_type,
+                "model_name": r.model_name,
+                "model_version": r.model_version,
+                "horizon_value": r.horizon_value,
+                "horizon_unit": r.horizon_unit,
+                "predicted_value": r.predicted_value,
+                "lower_bound": r.lower_bound,
+                "upper_bound": r.upper_bound,
+                "actual_value": r.actual_value,
+                "explanation_text": r.explanation_text,
+            }
+            for r in rows
+        ]
+    }

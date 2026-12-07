@@ -1,0 +1,12 @@
+# UAV Battery IVHM backend. Tested with CPython 3.11 (same interpreter as /ml).
+# lightgbm / scikit-learn / pandas / numpy / shap / joblib are pinned to the exact
+# versions /ml used to produce the .joblib artifacts, so the models unpickle cleanly.
+fastapi==0.125.0
+uvicorn==0.46.0
+pydantic==2.13.4
+numpy==2.4.4
+pandas==3.0.3
+scikit-learn==1.9.0
+lightgbm==4.6.0
+shap==0.51.0
+joblib==1.5.3

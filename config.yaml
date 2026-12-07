@@ -1,0 +1,49 @@
+project:
+  name: "NASA Battery Predictive Intelligence Platform"
+  version: "2.0.0"
+  dataset: "NASA PCoE Li-ion Battery Aging Dataset"
+  random_seed: 42
+
+paths:
+  nasa_raw_dir: "data/raw/nasa_battery/cleaned_dataset"
+  interim_dir: "data/interim"
+  processed_dir: "data/processed"
+  artifacts_dir: "artifacts"
+  models_dir: "artifacts/models"
+  scalers_dir: "artifacts/scalers"
+  encoders_dir: "artifacts/encoders"
+  metadata_dir: "artifacts/metadata"
+  reports_dir: "reports"
+  figures_dir: "reports/figures"
+
+splits:
+  # Untouched held-out test batteries spanning all experimental regimes (24C, 43C, 22C, 4C)
+  # Plus 5-fold GroupKFold CV across the remaining development batteries.
+  test_batteries: ["B0007", "B0018", "B0028", "B0032", "B0044", "B0048", "B0055"]
+  cv_folds: 5
+  random_seed: 42
+
+modeling:
+  nominal_capacity_nasa_Ah: 2.0
+  eol_soh_initial_threshold_pct: 80.0
+  sustained_eol_consecutive_cycles: 2
+  forecast_horizons_cycles: [5, 10, 20, 30]
+  nasa_ts_forecast_horizon_steps: 10
+  conformal_alpha: 0.10
+
+maintenance_thresholds:
+  soh_monitoring_pct: 85.0
+  soh_inspection_pct: 80.0
+  soh_critical_pct: 75.0
+  re_growth_monitoring_pct: 25.0
+  re_growth_critical_pct: 50.0
+  rct_growth_monitoring_pct: 35.0
+  rct_growth_critical_pct: 75.0
+  capacity_fade_rate_monitoring_pct_per_cycle: 0.35
+  temp_max_monitoring_degC: 45.0
+  temp_max_critical_degC: 55.0
+  temp_min_monitoring_degC: 0.0
+
+database:
+  default_sqlite_url: "sqlite:///artifacts/battery_platform.db"
+  postgres_env_var: "DATABASE_URL"
