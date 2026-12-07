@@ -62,7 +62,7 @@ export function OperationalForecasts({ pred }: { pred: PredictionResponse | null
         title={`Short-Horizon Operational Forecast · ${meta.label}`}
         sub={
           op.available
-            ? `Cycle ${op.cycle_idx} · Looking +${fmt(op.horizon_seconds, 0)} seconds ahead across discharge profile`
+            ? `Cycle ${op.cycle_idx} · Looking +10 steps (+${fmt(op.horizon_seconds, 0)} s) ahead across discharge profile`
             : op.reason
         }
         right={

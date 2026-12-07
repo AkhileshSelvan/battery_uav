@@ -15,7 +15,7 @@ An end-to-end **predictive battery health, remaining useful life (RUL), operatio
    - **Medium (Amber):** `75% ≤ Health < 85%` (approaching the `80%` End-of-Life threshold).
    - **Unsafe (Red):** `Health < 75%` or quarantined due to corrupted source logs.
 3. **Predictive Forecasts & 90% Expected Ranges:**
-   - Forecasts **Future Battery Health (%)**, **Future Usable Capacity (Ah)** across `+5` to `+30` cycles, **Remaining Useful Life (Cycles to 80% EoL)**, and **+30-second operational profiles** (`Voltage`, `Current`, `Power`, `Remaining Cycle Energy`, and `Temperature`) with calibrated **90% prediction intervals** and plain-English **Key Forecast Drivers**.
+   - Forecasts **Future Battery Health (%)**, **Future Usable Capacity (Ah)** across `+5` to `+30` cycles, **Remaining Useful Life (Cycles to 80% EoL)**, and **+10-step operational profiles** (`~93–203 s` ahead depending on cell sampling rate: `Voltage`, `Current`, `Power`, `Remaining Cycle Energy`, and `Temperature`) with calibrated **90% prediction intervals** and plain-English **Key Forecast Drivers**.
 4. **Mission / Load Eligibility (`READY` · `REVIEW REQUIRED` · `NO-GO`):**
    - Checks whether the selected cell meets real energy, power, temperature, and health requirements across three load profiles (`Light Duty 1 A`, `Standard Duty 2 A`, `Heavy Load 4 A`), displaying the **Safe Energy Reserve Margin (`25% READY` threshold)**, **Estimated Runtime (`min`)**, and **Limiting Factor**.
 5. **Interactive Cycle Replay, Fleet Comparison & Printable Report:**
@@ -48,7 +48,7 @@ The dashboard includes built-in safety guardrails so corrupted lab files or phys
   - **Future SoH Forecasting:** `Test MAE = 1.85%`, `RMSE = 2.41%`, `R² = 0.9108` (`99.4%` conformal coverage)
   - **Capacity Degradation:** `Test MAE = 0.0344 Ah`, `RMSE = 0.0441 Ah`, `R² = 0.9676` (`99.8%` coverage)
   - **Remaining Useful Life (RUL):** `Test MAE = 16.80 cycles`, `RMSE = 19.94 cycles`, `R² = 0.6334` (`±38.42` cycles, `94.1%` coverage)
-  - **Operational `+30 s` Forecasts (vs. Persistence Baseline `y(t+30s)=y(t)`):**
+  - **Operational `+10-Step` Forecasts (`~93–203 s` ahead, vs. Persistence Baseline `y(t+10 steps)=y(t)`):**
     - Voltage: `R² = 0.8181` (vs. `0.6849` persistence; Chronological `0.9530`)
     - Current: `R² = 0.8506` (vs. `0.7944` persistence; Chronological `0.9725`)
     - Power (`P = V × I`): `R² = 0.9376` (vs. `0.8658` persistence; Chronological `0.9889`)

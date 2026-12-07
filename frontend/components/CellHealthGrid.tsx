@@ -1,14 +1,14 @@
 "use client";
 
 import type { BatteryListItem } from "@/lib/types";
-import { TONE_CLASSES, cx, fmt, type Tone } from "@/lib/ui";
+import { TONE_CLASSES, cx, fmt, resolveEffectiveSoh, type Tone } from "@/lib/ui";
 import { Card, CardHeader, Dot } from "./primitives";
 
 export function classifyCellHealth(b: BatteryListItem): { tone: Tone; label: "Safe" | "Medium" | "Unsafe" } {
   if (b.is_crashed_cohort) {
     return { tone: "coral", label: "Unsafe" };
   }
-  const soh = b.latest_soh_initial_pct;
+  const { value: soh } = resolveEffectiveSoh(b.latest_soh_initial_pct, b.latest_soh_nominal_pct);
   if (soh === null || soh === undefined) {
     return { tone: "neutral", label: "Medium" };
   }
@@ -56,15 +56,22 @@ export function CellHealthGrid({
       <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-9">
         {batteries.map((b) => {
           const { tone, label } = classifyCellHealth(b);
+          const { value: effectiveSoh, usesRatedBaseline } = resolveEffectiveSoh(
+            b.latest_soh_initial_pct,
+            b.latest_soh_nominal_pct,
+          );
           const cls = TONE_CLASSES[tone];
           const isSelected = b.battery_id === selectedId;
+          const healthTitle = usesRatedBaseline
+            ? `${fmt(effectiveSoh, 1)}% (vs. 2.0 Ah rated; unconditioned initial cycle ${fmt(b.latest_soh_initial_pct, 1)}%)`
+            : `${fmt(effectiveSoh, 1)}%`;
           return (
             <button
               key={b.battery_id}
               type="button"
               onClick={() => onSelect(b.battery_id)}
               aria-pressed={isSelected}
-              title={`${b.battery_id} · ${label} · Temp ${b.ambient_temperature}°C · Health ${fmt(b.latest_soh_initial_pct, 1)}% · Cap ${fmt(b.latest_cap_Ah, 2)} Ah`}
+              title={`${b.battery_id} · ${label} · Temp ${b.ambient_temperature}°C · Health ${healthTitle} · Cap ${fmt(b.latest_cap_Ah, 2)} Ah`}
               className={cx(
                 "flex flex-col justify-between rounded-[8px] border p-2.5 text-left transition-all",
                 cls.bg,
@@ -82,7 +89,8 @@ export function CellHealthGrid({
 
               <div className="mt-1.5 flex items-baseline justify-between gap-1">
                 <span className="num text-[18px] font-semibold leading-5 text-ink">
-                  {b.latest_soh_initial_pct !== null ? `${fmt(b.latest_soh_initial_pct, 1)}%` : "—"}
+                  {effectiveSoh !== null ? `${fmt(effectiveSoh, 1)}%` : "—"}
+                  {usesRatedBaseline ? <span className="ml-0.5 text-[9px] font-medium opacity-75">rated</span> : null}
                 </span>
                 <span className="num text-[10.5px] opacity-85">{b.ambient_temperature}°C</span>
               </div>

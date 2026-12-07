@@ -17,7 +17,7 @@ import {
   ZAxis,
 } from "recharts";
 import type { BatteryListItem } from "@/lib/types";
-import { TONE_CLASSES, fmt } from "@/lib/ui";
+import { TONE_CLASSES, fmt, resolveEffectiveSoh } from "@/lib/ui";
 import { classifyCellHealth } from "./CellHealthGrid";
 import { Badge, Card, CardHeader, Dot, Meter } from "./primitives";
 
@@ -60,8 +60,9 @@ export function BatteryComparison({
       else unsafe += 1;
 
       if (!b.is_censored) eolReached += 1;
-      if (b.latest_soh_initial_pct !== null) {
-        sohSum += b.latest_soh_initial_pct;
+      const { value: effSoh } = resolveEffectiveSoh(b.latest_soh_initial_pct, b.latest_soh_nominal_pct);
+      if (effSoh !== null) {
+        sohSum += effSoh;
         sohCount += 1;
       }
       if (b.latest_cap_Ah !== null) {
@@ -71,11 +72,11 @@ export function BatteryComparison({
 
       const bucketKey = b.ambient_temperature <= 10 ? "cold" : b.ambient_temperature >= 35 ? "hot" : "room";
       const bk = thermalBuckets[bucketKey];
-      if (b.initial_cap_Ah !== null && b.latest_cap_Ah !== null && b.latest_soh_initial_pct !== null) {
+      if (b.initial_cap_Ah !== null && b.latest_cap_Ah !== null && effSoh !== null) {
         bk.count += 1;
         bk.initSum += b.initial_cap_Ah;
         bk.latestSum += b.latest_cap_Ah;
-        bk.sohSum += b.latest_soh_initial_pct;
+        bk.sohSum += effSoh;
       }
     }
 
@@ -102,13 +103,21 @@ export function BatteryComparison({
 
   const scatterData = useMemo(() => {
     return batteries
-      .filter((b) => b.latest_re_mOhm !== null && b.latest_soh_initial_pct !== null)
+      .filter((b) => {
+        const { value } = resolveEffectiveSoh(b.latest_soh_initial_pct, b.latest_soh_nominal_pct);
+        return b.latest_re_mOhm !== null && value !== null;
+      })
       .map((b) => {
         const { tone, label } = classifyCellHealth(b);
+        const { value: effSoh, usesRatedBaseline } = resolveEffectiveSoh(
+          b.latest_soh_initial_pct,
+          b.latest_soh_nominal_pct,
+        );
         return {
           battery_id: b.battery_id,
           re_mOhm: Number(b.latest_re_mOhm!.toFixed(2)),
-          soh_pct: Number(b.latest_soh_initial_pct!.toFixed(1)),
+          soh_pct: Number(effSoh!.toFixed(1)),
+          usesRatedBaseline,
           cap_Ah: Number((b.latest_cap_Ah ?? 0).toFixed(3)),
           temp_c: b.ambient_temperature,
           tier: label,
@@ -128,8 +137,14 @@ export function BatteryComparison({
       return b.ambient_temperature > 10 && b.ambient_temperature < 35;
     });
     return [...base].sort((a, b) => {
-      const va = a[sortKey];
-      const vb = b[sortKey];
+      const va =
+        sortKey === "latest_soh_initial_pct"
+          ? resolveEffectiveSoh(a.latest_soh_initial_pct, a.latest_soh_nominal_pct).value
+          : a[sortKey];
+      const vb =
+        sortKey === "latest_soh_initial_pct"
+          ? resolveEffectiveSoh(b.latest_soh_initial_pct, b.latest_soh_nominal_pct).value
+          : b[sortKey];
       if (va === null || va === undefined) return 1;
       if (vb === null || vb === undefined) return -1;
       if (typeof va === "string" && typeof vb === "string") {
@@ -258,7 +273,7 @@ export function BatteryComparison({
                   dataKey="soh_pct"
                   name="Battery Health"
                   unit="%"
-                  domain={[40, 105]}
+                  domain={[0, 105]}
                   tick={{ fontSize: 11, fill: "#787774" }}
                   width={40}
                 />
@@ -266,7 +281,13 @@ export function BatteryComparison({
                 <Tooltip
                   cursor={{ strokeDasharray: "3 3" }}
                   contentStyle={{ border: "1px solid #EAEAEA", borderRadius: 8, fontSize: 12 }}
-                  formatter={(val, name) => [name === "Battery Health" ? `${val}%` : `${val} mΩ`, String(name)]}
+                  formatter={(val, name, item) => {
+                    if (name === "Battery Health") {
+                      const rated = item?.payload?.usesRatedBaseline ? " (rated)" : "";
+                      return [`${val}%${rated}`, String(name)];
+                    }
+                    return [`${val} mΩ`, String(name)];
+                  }}
                   labelFormatter={(_, payload) => {
                     const pt = payload?.[0]?.payload;
                     return pt ? `${pt.battery_id} · ${pt.tier} (${pt.temp_c}°C)` : "";
@@ -347,6 +368,10 @@ export function BatteryComparison({
             <tbody className="divide-y divide-line">
               {filtered.map((b) => {
                 const { tone, label } = classifyCellHealth(b);
+                const { value: effSoh, usesRatedBaseline } = resolveEffectiveSoh(
+                  b.latest_soh_initial_pct,
+                  b.latest_soh_nominal_pct,
+                );
                 return (
                   <tr
                     key={b.battery_id}
@@ -362,11 +387,21 @@ export function BatteryComparison({
                     <td className="num px-3 py-2 text-ink-2">{fmt(b.initial_cap_Ah, 3)} Ah</td>
                     <td className="num px-3 py-2 font-medium text-ink">{fmt(b.latest_cap_Ah, 3)} Ah</td>
                     <td className="px-3 py-2">
-                      <div className="flex w-32 items-center gap-2">
+                      <div
+                        className="flex w-36 items-center gap-2"
+                        title={
+                          usesRatedBaseline
+                            ? `Rated 2.0 Ah SoH (unconditioned initial cycle ${fmt(b.latest_soh_initial_pct, 1)}%)`
+                            : undefined
+                        }
+                      >
                         <div className="flex-1">
-                          <Meter value={b.latest_soh_initial_pct ?? 0} tone={tone} tick={80} label={`${b.battery_id} health`} />
+                          <Meter value={effSoh ?? 0} tone={tone} tick={80} label={`${b.battery_id} health`} />
                         </div>
-                        <span className="num w-11 text-right font-semibold text-ink">{fmt(b.latest_soh_initial_pct, 1)}%</span>
+                        <span className="num w-14 text-right font-semibold text-ink">
+                          {fmt(effSoh, 1)}%
+                          {usesRatedBaseline ? <span className="ml-0.5 text-[9px] font-normal text-ink-mute">R</span> : null}
+                        </span>
                       </div>
                     </td>
                     <td className="num px-3 py-2 text-ink-2">

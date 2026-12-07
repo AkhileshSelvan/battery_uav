@@ -2,7 +2,7 @@
 
 import { humanizeDiagnosticCode, humanizeFeature, humanizePartition } from "@/lib/labels";
 import type { BatteryOverviewResponse, PredictionResponse } from "@/lib/types";
-import { fmt } from "@/lib/ui";
+import { fmt, resolveEffectiveSoh } from "@/lib/ui";
 import { DUTY_PROFILES, evaluateDutyProfile } from "./MissionReadiness";
 
 export function InspectionReport({
@@ -42,10 +42,13 @@ export function InspectionReport({
       ? `Verified @ ${fmt(dm.imp_ambient_temp_c, 0)} \u00b0C`
       : "No EIS sweep recorded at this cycle");
 
-  const hasLowInitBaseline = kpi.soh_initial_pct !== null && kpi.soh_initial_pct > 105;
+  const { value: effectiveSoh, usesRatedBaseline: hasLowInitBaseline } = resolveEffectiveSoh(
+    kpi.soh_initial_pct,
+    kpi.soh_nominal_pct,
+  );
   const sohDisplay = hasLowInitBaseline
-    ? `${fmt(kpi.soh_nominal_pct, 2)}% (rated)`
-    : `${fmt(kpi.soh_initial_pct, 2)}%`;
+    ? `${fmt(effectiveSoh, 2)}% (rated)`
+    : `${fmt(effectiveSoh, 2)}%`;
 
   const clippedSohLower =
     pred.soh_forecast.lower_bound !== undefined

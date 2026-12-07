@@ -11,11 +11,11 @@ const CAPABILITY_CARDS = [
   { key: "soh", label: "Future Battery Health (%)", unit: "%" },
   { key: "capacity", label: "Usable Capacity Fade (Ah)", unit: "Ah" },
   { key: "rul", label: "Remaining Useful Life (Cycles)", unit: "cycles" },
-  { key: "voltage", label: "Terminal Voltage (+30 s)", unit: "V" },
-  { key: "current", label: "Load Current (+30 s)", unit: "A" },
-  { key: "power", label: "Power Output (+30 s)", unit: "W" },
+  { key: "voltage", label: "Terminal Voltage (+10 steps)", unit: "V" },
+  { key: "current", label: "Load Current (+10 steps)", unit: "A" },
+  { key: "power", label: "Power Output (+10 steps)", unit: "W" },
   { key: "energy", label: "Remaining Cycle Energy", unit: "Wh" },
-  { key: "temperature", label: "Cell Temperature (+30 s)", unit: "°C" },
+  { key: "temperature", label: "Cell Temperature (+10 steps)", unit: "°C" },
   { key: "anomaly", label: "Anomaly & Fault Screening", unit: "" },
 ];
 
@@ -113,6 +113,11 @@ export function ModelPerformance({
           );
         })}
       </div>
+
+      <p className="text-[11px] text-ink-mute">
+        Operational waveform models predict <b className="text-ink">+10 telemetry steps</b> ahead (spanning{" "}
+        <span className="num">~93–203 s</span> depending on cell sampling rate).
+      </p>
 
       <Card>
         <CardHeader

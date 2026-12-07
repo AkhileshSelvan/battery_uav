@@ -125,7 +125,7 @@ def _write_evaluation_report(
 - **Battery-Wise Validation Strategy**:
   - **Untouched Held-Out Test Batteries (7 cells)**: `{config['splits']['test_batteries']}` spanning 4 °C, 22 °C, 24 °C, and 43 °C ambient regimes and CC, pulsed, and multi-load profiles.
   - **5-Fold Battery-Wise `GroupKFold` CV (27 development cells)**: Used strictly inside `dev` for hyperparameter tuning (`RandomizedSearchCV`), model selection (`XGBoost` vs `LightGBM` vs `RandomForest` by out-of-fold CV MAE), and split conformal residual calibration.
-  - **Chronological Within-Battery Validation**: Operational time-series models (`Voltage`, `Current`, `Power`, `Energy`, `Temperature`) are additionally evaluated on the final 15% chronological cycles of each battery, plus a naive `+30 s` Persistence Baseline (`y(t+30s) = y(t)`).
+  - **Chronological Within-Battery Validation**: Operational time-series models (`Voltage`, `Current`, `Power`, `Energy`, `Temperature`) are additionally evaluated on the final 15% chronological cycles of each battery, plus a naive `+10-step` Persistence Baseline (`y(t+10 steps) = y(t)`, `~93–203 s` depending on cell sampling rate).
   - **Censoring & Crash-Cohort Safeguards**: Software-crash cells (`B0049`–`B0052`) and conditioning dips are excluded from clean regression fitting; RUL supervision uses strictly uncensored run-to-failure cells (`{rul_res['censoring_evaluation']['uncensored_cells_total']}` cells), with `{rul_res['censoring_evaluation']['censored_cells_total']}` right-censored cells verified separately (`{rul_res['censoring_evaluation']['upper_bound_consistency_rate']*100:.1f}%` conformal upper-bound consistency).
 
 ## 2. Model Comparison Table (XGBoost vs. LightGBM vs. Random Forest + Persistence Baseline)
@@ -162,7 +162,7 @@ def _write_evaluation_report(
 
 
 def refresh_rul_anomaly_and_persistence() -> None:
-    """Retrain RUL + per-regime Anomaly, update +30s persistence baseline rows, and refresh reports."""
+    """Retrain RUL + per-regime Anomaly, update +10-step persistence baseline rows, and refresh reports."""
     config = load_config()
     proc_dir = resolve_path(config["paths"]["processed_dir"])
     reports_dir = resolve_path(config["paths"]["reports_dir"])

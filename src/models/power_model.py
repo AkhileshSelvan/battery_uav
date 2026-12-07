@@ -89,7 +89,7 @@ def train_operational_models() -> list[dict[str, Any]]:
 
 
 def evaluate_operational_persistence_baselines() -> list[dict[str, Any]]:
-    """Evaluate simple persistence baseline y(t+30s) = y(t) on both unseen test cells and chronological test."""
+    """Evaluate simple persistence baseline y(t+10 steps) = y(t) on both unseen test cells and chronological test."""
     config = load_config()
     proc_dir = resolve_path(config["paths"]["processed_dir"])
     df = pd.read_parquet(proc_dir / "nasa_ts_forecast_features.parquet").iloc[::10].copy().reset_index(drop=True)
@@ -125,7 +125,7 @@ def evaluate_operational_persistence_baselines() -> list[dict[str, Any]]:
             rows.append({
                 "task": f"{base_label} {mode_suffix}",
                 "validation_mode": val_mode,
-                "model_name": "Persistence Baseline y(t+30s)=y(t)",
+                "model_name": "Persistence Baseline y(t+10 steps)=y(t)",
                 "target_variable": target_col,
                 "train_mae": round(m_tr["mae"], 4),
                 "val_mae": round(m_va["mae"], 4),

@@ -107,3 +107,20 @@ def test_nlp_validator_and_templates() -> None:
     )
     assert bad_check["valid"] is False
     assert "53.7" in str(bad_check["errors"]) and "123" in str(bad_check["errors"])
+
+
+def test_maintenance_unconditioned_initial_soh_fallback() -> None:
+    from src.models.maintenance_engine import evaluate_maintenance_status, evaluate_mission_readiness
+
+    b0033_like = {
+        "soh_initial_pct": 190.74,
+        "soh_nominal_pct": 65.76,
+        "re_growth_pct": 5.0,
+        "capacity_fade_rate_per_cycle": 0.0,
+        "max_temp_degC": 32.0,
+        "is_crashed_cohort": False,
+    }
+    maint = evaluate_maintenance_status(b0033_like)
+    assert maint["status"] == "Engineering Review Required"
+    readiness = evaluate_mission_readiness(b0033_like, maint)
+    assert readiness["readiness_status"] == "Not Ready"

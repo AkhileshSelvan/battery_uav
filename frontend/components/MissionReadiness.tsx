@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { BatteryOverviewResponse, PredictionResponse } from "@/lib/types";
-import { TONE_CLASSES, cx, fmt, type Tone } from "@/lib/ui";
+import { TONE_CLASSES, cx, fmt, resolveEffectiveSoh, type Tone } from "@/lib/ui";
 import { Badge, Card, CardHeader, Dot, Meter } from "./primitives";
 
 export type DutyProfileId = "light" | "standard" | "heavy";
@@ -73,8 +73,10 @@ export function evaluateDutyProfile(
   const measuredPowerW = opPower ?? meanPower;
   const sohInitial = overview.calculated_kpis.soh_initial_pct;
   const sohNominal = overview.calculated_kpis.soh_nominal_pct;
-  const hasLowInitBaseline = sohInitial !== null && sohInitial > 105;
-  const effectiveSohPct = hasLowInitBaseline ? sohNominal : sohInitial;
+  const { value: effectiveSohPct, usesRatedBaseline: hasLowInitBaseline } = resolveEffectiveSoh(
+    sohInitial,
+    sohNominal,
+  );
   const maxTemp = overview.direct_measurements.max_cycle_temp_degC;
   const ambientTemp = overview.direct_measurements.ambient_temperature_degC;
   const qc = overview.quality_and_censoring;

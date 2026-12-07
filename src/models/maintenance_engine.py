@@ -14,6 +14,21 @@ import pandas as pd
 from src.utils.config import load_config
 
 
+def _resolve_effective_soh(observation: dict[str, Any]) -> tuple[float | None, bool]:
+    """Fall back to rated 2.0 Ah SoH when an unconditioned initial cycle pushes initial SoH > 105%."""
+    soh_init = observation.get("soh_initial_pct")
+    soh_nom = observation.get("soh_nominal_pct")
+    has_init = soh_init is not None and not pd.isna(soh_init)
+    has_nom = soh_nom is not None and not pd.isna(soh_nom)
+    if has_init and float(soh_init) > 105.0 and has_nom:
+        return float(soh_nom), True
+    if has_init:
+        return float(soh_init), False
+    if has_nom:
+        return float(soh_nom), True
+    return None, False
+
+
 def evaluate_maintenance_status(
     observation: dict[str, Any],
     anomaly_result: dict[str, Any] | None = None,
@@ -25,11 +40,12 @@ def evaluate_maintenance_status(
 
     soh_init = observation.get("soh_initial_pct")
     soh_nom = observation.get("soh_nominal_pct")
+    soh_val, uses_rated = _resolve_effective_soh(observation)
     re_growth = observation.get("re_growth_pct")
     fade_rate = observation.get("capacity_fade_rate_per_cycle")
     t_max = observation.get("max_temp_degC")
 
-    if soh_init is None or pd.isna(soh_init):
+    if soh_val is None:
         return {
             "status": "Insufficient Data",
             "detected_issue": "Missing validated State of Health measurement",
@@ -41,8 +57,9 @@ def evaluate_maintenance_status(
             "triggered_rules": ["MISSING_SOH"],
         }
 
-    soh_val = float(soh_init)
-    supporting = [f"Initial-baseline SoH: {soh_val:.1f}%"]
+    supporting = [f"Initial-baseline SoH: {float(soh_init):.1f}%"] if soh_init is not None and not pd.isna(soh_init) else []
+    if uses_rated:
+        supporting.append(f"Effective health (rated 2.0 Ah fallback): {soh_val:.1f}%")
     if soh_nom is not None and not pd.isna(soh_nom):
         supporting.append(f"Nominal 2.0 Ah SoH: {float(soh_nom):.1f}%")
     if re_growth is not None and not pd.isna(re_growth):
@@ -148,11 +165,11 @@ def evaluate_mission_readiness(
     available_energy_wh: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate operational readiness based strictly on validated NASA measurements."""
-    soh = observation.get("soh_initial_pct")
+    soh, _ = _resolve_effective_soh(observation)
     t_max = observation.get("max_temp_degC")
     maint_status = maintenance_result.get("status", "Insufficient Data")
 
-    if soh is None or pd.isna(soh):
+    if soh is None:
         return {
             "readiness_status": "Insufficient Data",
             "summary": "Readiness cannot be determined because validated State of Health measurements are missing.",

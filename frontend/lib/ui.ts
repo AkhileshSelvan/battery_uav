@@ -36,3 +36,23 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 export function truncate(text: string, max: number) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
+
+/**
+ * Fall back to rated 2.0 Ah SoH when an unconditioned low initial cycle
+ * pushes initial-baseline SoH above 105% (e.g. B0033, B0038, B0052).
+ */
+export function resolveEffectiveSoh(
+  sohInitial: number | null | undefined,
+  sohNominal: number | null | undefined,
+): { value: number | null; usesRatedBaseline: boolean } {
+  if (
+    sohInitial !== null &&
+    sohInitial !== undefined &&
+    sohInitial > 105 &&
+    sohNominal !== null &&
+    sohNominal !== undefined
+  ) {
+    return { value: sohNominal, usesRatedBaseline: true };
+  }
+  return { value: sohInitial ?? sohNominal ?? null, usesRatedBaseline: false };
+}
