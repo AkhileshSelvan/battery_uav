@@ -109,14 +109,20 @@ button:focus-visible {
 
 @media print {
   @page {
-    size: A4;
-    margin: 14mm;
+    size: A4 portrait;
+    margin: 9mm 10mm;
   }
   html,
   body {
     background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  .card {
+  .card,
+  .print-section {
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
