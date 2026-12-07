@@ -1,4 +1,4 @@
-# NASA PCoE Li-Ion Battery Predictive Intelligence System
+#  PCoE Li-Ion Battery Predictive Intelligence System
 
 A scientifically grounded, leakage-free Machine Learning, Conformal Uncertainty, SHAP Explainability, and Hybrid Validated NLP platform consolidated exclusively around the **NASA Ames PCoE Li-ion Battery Aging Dataset** (34 cells: `B0005`–`B0056`).
 
