@@ -8,7 +8,7 @@ import { Badge, Card, CardHeader, Dot, Meter } from "./primitives";
 
 export type DutyProfileId = "light" | "standard" | "heavy";
 
-interface DutyProfile {
+export interface DutyProfile {
   id: DutyProfileId;
   label: string;
   targetMin: number;
@@ -18,7 +18,7 @@ interface DutyProfile {
   summary: string;
 }
 
-const DUTY_PROFILES: DutyProfile[] = [
+export const DUTY_PROFILES: DutyProfile[] = [
   {
     id: "light",
     label: "Light Duty (1 A)",
@@ -26,7 +26,7 @@ const DUTY_PROFILES: DutyProfile[] = [
     avgW: 3.5,
     peakW: 4.5,
     requiredWh: 1.75,
-    summary: "1 A steady baseline load (30 min · 3.5 W avg / 4.5 W peak)",
+    summary: "1 A steady baseline load (30 min \u00b7 3.5 W avg / 4.5 W peak)",
   },
   {
     id: "standard",
@@ -35,7 +35,7 @@ const DUTY_PROFILES: DutyProfile[] = [
     avgW: 7.0,
     peakW: 8.5,
     requiredWh: 3.5,
-    summary: "2 A nominal discharge load (30 min · 7.0 W avg / 8.5 W peak)",
+    summary: "2 A nominal discharge load (30 min \u00b7 7.0 W avg / 8.5 W peak)",
   },
   {
     id: "heavy",
@@ -44,7 +44,7 @@ const DUTY_PROFILES: DutyProfile[] = [
     avgW: 14.0,
     peakW: 16.0,
     requiredWh: 3.5,
-    summary: "4 A high-rate load (15 min · 14.0 W avg / 16.0 W peak)",
+    summary: "4 A high-rate load (15 min \u00b7 14.0 W avg / 16.0 W peak)",
   },
 ];
 
@@ -66,30 +66,38 @@ export function evaluateDutyProfile(
   pred: PredictionResponse,
 ): ProfileEvaluation {
   const usableWh = overview.calculated_kpis.total_discharge_energy_Wh ?? 0;
-  const opPower = pred.operational_forecast.available ? pred.operational_forecast.power?.predicted_W : null;
+  const opPower = pred.operational_forecast.available
+    ? (pred.operational_forecast.power?.predicted_W ?? null)
+    : null;
   const meanPower = overview.calculated_kpis.mean_cycle_power_W ?? 0;
   const measuredPowerW = opPower ?? meanPower;
-  const sohPct = overview.calculated_kpis.soh_initial_pct;
+  const sohInitial = overview.calculated_kpis.soh_initial_pct;
+  const sohNominal = overview.calculated_kpis.soh_nominal_pct;
+  const hasLowInitBaseline = sohInitial !== null && sohInitial > 105;
+  const effectiveSohPct = hasLowInitBaseline ? sohNominal : sohInitial;
   const maxTemp = overview.direct_measurements.max_cycle_temp_degC;
+  const ambientTemp = overview.direct_measurements.ambient_temperature_degC;
   const qc = overview.quality_and_censoring;
   const maint = pred.maintenance.status;
   const earlyCutoffs = qc.early_voltage_cutoffs ?? 0;
 
   const rawEnergyMargin = usableWh > 0 ? ((usableWh - profile.requiredWh) / usableWh) * 100 : -100;
+  const energyMarginPct = Math.round(rawEnergyMargin);
+  const clampedMargin = Math.max(0, Math.min(100, energyMarginPct));
   const estMinutes = usableWh > 0 ? Math.round((usableWh / profile.avgW) * 60) : 0;
 
-  // Hard disqualifiers (No-Go)
+  // Hard disqualifiers (NO-GO)
   if (qc.is_crashed_cohort) {
     return {
       verdict: "NO-GO",
       tone: "coral",
       marginPct: 0,
-      energyMarginPct: Math.round(rawEnergyMargin),
-      estMinutes,
+      energyMarginPct: 0,
+      estMinutes: 0,
       usableWh,
       measuredPowerW,
-      limitingFactor: "Testbed software crash cohort — historical sensor & impedance records compromised",
-      explanation: `${profile.label} cannot be cleared because this cell belongs to the interrupted testbed cohort.`,
+      limitingFactor: "Testbed software crash cohort \u2014 historical sensor & impedance records compromised",
+      explanation: `${profile.label} cannot be cleared because this cell belongs to the quarantined testbed crash cohort.`,
     };
   }
 
@@ -98,7 +106,7 @@ export function evaluateDutyProfile(
       verdict: "NO-GO",
       tone: "coral",
       marginPct: 0,
-      energyMarginPct: Math.round(rawEnergyMargin),
+      energyMarginPct,
       estMinutes,
       usableWh,
       measuredPowerW,
@@ -107,27 +115,40 @@ export function evaluateDutyProfile(
     };
   }
 
+  if (maxTemp !== null && maxTemp >= 55) {
+    return {
+      verdict: "NO-GO",
+      tone: "coral",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Thermal safety ceiling exceeded (${fmt(maxTemp, 1)} \u00b0C peak vs. 55.0 \u00b0C limit)`,
+      explanation: `${profile.label} is blocked because peak cell temperature reached ${fmt(maxTemp, 1)} \u00b0C.`,
+    };
+  }
+
   if (maint === "Engineering Review Required" || pred.readiness.readiness_status === "Not Ready") {
     return {
       verdict: "NO-GO",
       tone: "coral",
-      marginPct: Math.max(0, Math.min(24, Math.round(rawEnergyMargin))),
-      energyMarginPct: Math.round(rawEnergyMargin),
+      marginPct: clampedMargin,
+      energyMarginPct,
       estMinutes,
       usableWh,
       measuredPowerW,
       limitingFactor: pred.maintenance.detected_issue || "Critical battery health or resistance limit crossed",
-      explanation: `Cell fails health eligibility (${fmt(sohPct, 1)}% health; engineering review required before load deployment).`,
+      explanation: `Cell fails health eligibility (${fmt(effectiveSohPct, 1)}% health; engineering review required before load deployment).`,
     };
   }
 
-  // Heavy load warning on cold cells with early voltage cutoffs
   if (profile.id === "heavy" && earlyCutoffs > 0) {
     return {
       verdict: "NO-GO",
       tone: "coral",
-      marginPct: Math.max(0, Math.min(20, Math.round(rawEnergyMargin))),
-      energyMarginPct: Math.round(rawEnergyMargin),
+      marginPct: clampedMargin,
+      energyMarginPct,
       estMinutes,
       usableWh,
       measuredPowerW,
@@ -136,30 +157,101 @@ export function evaluateDutyProfile(
     };
   }
 
-  const clampedMargin = Math.max(0, Math.min(100, Math.round(rawEnergyMargin)));
+  if (measuredPowerW > 0 && measuredPowerW < profile.avgW * 0.7) {
+    return {
+      verdict: "NO-GO",
+      tone: "coral",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Tested output (${fmt(measuredPowerW, 1)} W) is below ${profile.label} demand (${fmt(profile.avgW, 1)} W avg / ${fmt(profile.peakW, 1)} W peak)`,
+      explanation: `${profile.label} requires ${fmt(profile.avgW, 1)} W continuous output; this cell was only validated near ${fmt(measuredPowerW, 1)} W.`,
+    };
+  }
 
   // Caution / Review Required gates
-  if (
-    clampedMargin < 25 ||
-    maint === "Inspection Recommended" ||
-    maint === "Monitoring Required" ||
-    (maxTemp !== null && maxTemp >= 45)
-  ) {
-    const reason =
-      clampedMargin < 25
-        ? `Low reserve margin (${clampedMargin}% vs. 25% READY threshold)`
-        : maxTemp !== null && maxTemp >= 45
-        ? `Elevated cycle peak temperature (${fmt(maxTemp, 1)} °C)`
-        : pred.maintenance.detected_issue;
+  if (clampedMargin < 25) {
     return {
       verdict: "REVIEW REQUIRED",
       tone: "amber",
       marginPct: clampedMargin,
-      energyMarginPct: clampedMargin,
+      energyMarginPct,
       estMinutes,
       usableWh,
       measuredPowerW,
-      limitingFactor: reason,
+      limitingFactor: `Low reserve margin (${clampedMargin}% vs. 25% READY threshold)`,
+      explanation: `${profile.summary} leaves ${clampedMargin}% energy reserve (${estMinutes} min); review required before deployment.`,
+    };
+  }
+
+  if (measuredPowerW > 0 && measuredPowerW < profile.avgW * 0.9) {
+    return {
+      verdict: "REVIEW REQUIRED",
+      tone: "amber",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Tested power (${fmt(measuredPowerW, 1)} W) trails nominal ${fmt(profile.avgW, 1)} W profile demand`,
+      explanation: `${profile.summary} leaves ${clampedMargin}% energy reserve, but high-rate power capability should be bench-verified first.`,
+    };
+  }
+
+  if (maxTemp !== null && maxTemp >= 45) {
+    return {
+      verdict: "REVIEW REQUIRED",
+      tone: "amber",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Elevated cycle peak temperature (${fmt(maxTemp, 1)} \u00b0C vs. 45.0 \u00b0C advisory)`,
+      explanation: `${profile.summary} leaves ${clampedMargin}% energy reserve (${estMinutes} min), but elevated surface heating requires thermal monitoring.`,
+    };
+  }
+
+  if (ambientTemp !== null && ambientTemp <= 10) {
+    return {
+      verdict: "REVIEW REQUIRED",
+      tone: "amber",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Cold-chamber regime (${fmt(ambientTemp, 0)} \u00b0C) \u2014 pre-warm above 15 \u00b0C to limit voltage sag`,
+      explanation: `${profile.summary} has ${clampedMargin}% energy reserve (${estMinutes} min), but low ambient temperature increases internal resistance.`,
+    };
+  }
+
+  if (hasLowInitBaseline && (sohNominal === null || sohNominal < 80)) {
+    return {
+      verdict: "REVIEW REQUIRED",
+      tone: "amber",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: `Unconditioned initial baseline (${fmt(sohNominal, 1)}% of 2.0 Ah rated spec vs. ${fmt(sohInitial, 1)}% raw initial)`,
+      explanation: `${profile.summary} has ${clampedMargin}% energy reserve, but rated capacity (${fmt(sohNominal, 1)}% of 2.0 Ah) requires bench verification.`,
+    };
+  }
+
+  if (maint === "Inspection Recommended" || maint === "Monitoring Required") {
+    return {
+      verdict: "REVIEW REQUIRED",
+      tone: "amber",
+      marginPct: clampedMargin,
+      energyMarginPct,
+      estMinutes,
+      usableWh,
+      measuredPowerW,
+      limitingFactor: pred.maintenance.detected_issue,
       explanation: `${profile.summary} leaves ${clampedMargin}% energy reserve (${estMinutes} min); review required due to cell condition.`,
     };
   }
@@ -168,7 +260,7 @@ export function evaluateDutyProfile(
     verdict: "READY",
     tone: "sage",
     marginPct: clampedMargin,
-    energyMarginPct: clampedMargin,
+    energyMarginPct,
     estMinutes,
     usableWh,
     measuredPowerW,
@@ -197,12 +289,17 @@ export function MissionReadiness({
   const active = evals.find((x) => x.profile.id === selectedId) ?? evals[1];
   const { profile, eval: res } = active;
   const cls = TONE_CLASSES[res.tone];
+  const reserveCaption = overview.quality_and_censoring.is_crashed_cohort
+    ? "Quarantined (unverified)"
+    : res.energyMarginPct < 0
+    ? `${Math.abs(res.energyMarginPct)}% energy deficit`
+    : `${res.marginPct}% reserve margin`;
 
   return (
     <Card className="flex flex-col">
       <CardHeader
         title="Mission / Load Eligibility"
-        sub="Evaluated directly from recorded cell energy (Wh), health status, temperature, and cutoff history"
+        sub="Evaluated directly from recorded cell energy (Wh), power capability, health status, temperature, and cutoff history"
         right={
           <Badge tone={res.tone} className="gap-1 px-2.5 py-1 text-xs font-semibold">
             {res.tone === "sage" ? <ShieldCheck size={13} aria-hidden /> : <ShieldAlert size={13} aria-hidden />}
@@ -267,7 +364,7 @@ export function MissionReadiness({
           <div className="rounded-[8px] border border-line bg-canvas px-3 py-2.5">
             <div className="eyebrow !text-[10px]">Usable Energy</div>
             <div className="num mt-0.5 text-lg font-semibold text-ink">{fmt(res.usableWh, 2)} Wh</div>
-            <div className="num text-[10.5px] text-ink-mute">{res.energyMarginPct}% reserve margin</div>
+            <div className="num text-[10.5px] text-ink-mute">{reserveCaption}</div>
           </div>
           <div className="rounded-[8px] border border-line bg-canvas px-3 py-2.5">
             <div className="eyebrow !text-[10px]">Power vs. Demand</div>
