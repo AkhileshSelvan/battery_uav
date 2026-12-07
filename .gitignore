@@ -21,15 +21,15 @@ frontend/next-env.d.ts
 *.sqlite3
 
 # Large raw, interim, and processed datasets (reproducible via src/ pipeline)
-data/raw/
-data/interim/
-data/processed/*.parquet
+/data/raw/
+/data/interim/
+/data/processed/*.parquet
 
-# Trained binary model weights & legacy directories (reproducible via src.models.train_all)
+# Trained binary model weights & legacy root directories (reproducible via src.models.train_all)
 *.joblib
 *.pkl
-artifacts/models/
-models/
-metadata/
-scalers/
-archive/
+/artifacts/models/
+/models/
+/metadata/
+/scalers/
+/archive/

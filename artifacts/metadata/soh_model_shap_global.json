@@ -1,0 +1,146 @@
+[
+  {
+    "feature": "soh_initial_pct",
+    "mean_abs_shap": 2.8755
+  },
+  {
+    "feature": "capacity_fade_initial_Ah",
+    "mean_abs_shap": 1.9145
+  },
+  {
+    "feature": "horizon_cycles",
+    "mean_abs_shap": 1.5576
+  },
+  {
+    "feature": "last_Re_mOhm",
+    "mean_abs_shap": 1.088
+  },
+  {
+    "feature": "rolling3_soh_mean",
+    "mean_abs_shap": 0.8168
+  },
+  {
+    "feature": "prev_soh_initial_pct",
+    "mean_abs_shap": 0.805
+  },
+  {
+    "feature": "capacity_fade_rate_per_cycle",
+    "mean_abs_shap": 0.3024
+  },
+  {
+    "feature": "mean_temp_degC",
+    "mean_abs_shap": 0.2982
+  },
+  {
+    "feature": "rolling3_soh_std",
+    "mean_abs_shap": 0.2678
+  },
+  {
+    "feature": "max_power_W",
+    "mean_abs_shap": 0.2431
+  },
+  {
+    "feature": "elapsed_days",
+    "mean_abs_shap": 0.2331
+  },
+  {
+    "feature": "voltage_drop_V",
+    "mean_abs_shap": 0.1896
+  },
+  {
+    "feature": "end_voltage_V",
+    "mean_abs_shap": 0.1824
+  },
+  {
+    "feature": "mean_discharge_current_A",
+    "mean_abs_shap": 0.1382
+  },
+  {
+    "feature": "duration_s",
+    "mean_abs_shap": 0.1104
+  },
+  {
+    "feature": "initial_cap_Ah",
+    "mean_abs_shap": 0.109
+  },
+  {
+    "feature": "cycle_idx",
+    "mean_abs_shap": 0.1013
+  },
+  {
+    "feature": "mean_power_W",
+    "mean_abs_shap": 0.0791
+  },
+  {
+    "feature": "ambient_temperature",
+    "mean_abs_shap": 0.0765
+  },
+  {
+    "feature": "last_Rct_mOhm",
+    "mean_abs_shap": 0.0628
+  },
+  {
+    "feature": "start_voltage_V",
+    "mean_abs_shap": 0.0554
+  },
+  {
+    "feature": "capacity_fade_nominal_Ah",
+    "mean_abs_shap": 0.0543
+  },
+  {
+    "feature": "soh_nominal_pct",
+    "mean_abs_shap": 0.0481
+  },
+  {
+    "feature": "capacity_Ah",
+    "mean_abs_shap": 0.0398
+  },
+  {
+    "feature": "re_growth_pct",
+    "mean_abs_shap": 0.0269
+  },
+  {
+    "feature": "temp_rise_degC",
+    "mean_abs_shap": 0.0268
+  },
+  {
+    "feature": "energy_efficiency_pct",
+    "mean_abs_shap": 0.024
+  },
+  {
+    "feature": "coulombic_efficiency_pct",
+    "mean_abs_shap": 0.0206
+  },
+  {
+    "feature": "total_energy_Wh",
+    "mean_abs_shap": 0.0169
+  },
+  {
+    "feature": "max_temp_degC",
+    "mean_abs_shap": 0.0165
+  },
+  {
+    "feature": "rct_growth_pct",
+    "mean_abs_shap": 0.013
+  },
+  {
+    "feature": "delta_soh_1cyc",
+    "mean_abs_shap": 0.0079
+  },
+  {
+    "feature": "is_pulsed_load",
+    "mean_abs_shap": 0.0031
+  },
+  {
+    "feature": "delta_rct_1cyc_mOhm",
+    "mean_abs_shap": 0.0019
+  },
+  {
+    "feature": "delta_re_1cyc_mOhm",
+    "mean_abs_shap": 0.0009
+  },
+  {
+    "feature": "imp_ambient_temp_c",
+    "mean_abs_shap": 0.0
+  }
+]

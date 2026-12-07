@@ -1,0 +1,118 @@
+[
+  {
+    "feature": "Voltage_measured",
+    "mean_abs_shap": 0.1701
+  },
+  {
+    "feature": "voltage_roll5_mean_V",
+    "mean_abs_shap": 0.0248
+  },
+  {
+    "feature": "dV_dt_V_per_s",
+    "mean_abs_shap": 0.0121
+  },
+  {
+    "feature": "dP_dt_W_per_s",
+    "mean_abs_shap": 0.0042
+  },
+  {
+    "feature": "voltage_lag1_V",
+    "mean_abs_shap": 0.0039
+  },
+  {
+    "feature": "cycle_soh_nominal_pct",
+    "mean_abs_shap": 0.0028
+  },
+  {
+    "feature": "Current_measured",
+    "mean_abs_shap": 0.0027
+  },
+  {
+    "feature": "soc_cycle_pct",
+    "mean_abs_shap": 0.0024
+  },
+  {
+    "feature": "power_discharge_W",
+    "mean_abs_shap": 0.0016
+  },
+  {
+    "feature": "power_roll5_std_W",
+    "mean_abs_shap": 0.0016
+  },
+  {
+    "feature": "power_lag5_W",
+    "mean_abs_shap": 0.0012
+  },
+  {
+    "feature": "temp_roll5_mean_degC",
+    "mean_abs_shap": 0.001
+  },
+  {
+    "feature": "dt_s",
+    "mean_abs_shap": 0.0008
+  },
+  {
+    "feature": "power_lag2_W",
+    "mean_abs_shap": 0.0008
+  },
+  {
+    "feature": "temp_lag1_degC",
+    "mean_abs_shap": 0.0007
+  },
+  {
+    "feature": "power_roll5_mean_W",
+    "mean_abs_shap": 0.0006
+  },
+  {
+    "feature": "power_lag1_W",
+    "mean_abs_shap": 0.0006
+  },
+  {
+    "feature": "cum_energy_Wh",
+    "mean_abs_shap": 0.0005
+  },
+  {
+    "feature": "current_lag1_A",
+    "mean_abs_shap": 0.0004
+  },
+  {
+    "feature": "Time",
+    "mean_abs_shap": 0.0003
+  },
+  {
+    "feature": "Temperature_measured",
+    "mean_abs_shap": 0.0002
+  },
+  {
+    "feature": "ambient_temperature",
+    "mean_abs_shap": 0.0001
+  },
+  {
+    "feature": "last_Re_mOhm",
+    "mean_abs_shap": 0.0001
+  },
+  {
+    "feature": "last_Rct_mOhm",
+    "mean_abs_shap": 0.0001
+  },
+  {
+    "feature": "dT_dt_degC_per_s",
+    "mean_abs_shap": 0.0001
+  },
+  {
+    "feature": "cycle_idx",
+    "mean_abs_shap": 0.0001
+  },
+  {
+    "feature": "cycle_soh_initial_pct",
+    "mean_abs_shap": 0.0
+  },
+  {
+    "feature": "imp_ambient_temp_c",
+    "mean_abs_shap": 0.0
+  },
+  {
+    "feature": "dI_dt_A_per_s",
+    "mean_abs_shap": 0.0
+  }
+]
