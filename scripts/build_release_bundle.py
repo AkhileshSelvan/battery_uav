@@ -15,6 +15,8 @@ from src.utils.config import load_config, resolve_path
 
 REQUIRED_PARQUETS = [
     "nasa_battery_audit.parquet",
+    "nasa_cycle_summaries.parquet",
+    "nasa_discharge_timeseries.parquet",
     "nasa_cycle_features.parquet",
     "nasa_cycle_horizon_dataset.parquet",
     "nasa_rul_dataset.parquet",

@@ -153,9 +153,9 @@ def _write_evaluation_report(
 
 ## 5. Hybrid Anomaly Detection Summary
 
-- **Model**: Isolation Forest (`200` trees, `contamination=0.05`) fitted on dynamic step/thermal/power deviations across clean development NASA cycles, with 5th-percentile score thresholds calibrated **per ambient thermal regime on dev cells only**: `{regimes_txt}`. Combined with deterministic NASA engineering/data-quality rules (`DQ_*`, `MON_*`, `ENG_*`).
-- **Held-Out Test Statistical Anomaly Rate**: {anom_res['metrics']['test_statistical_anomaly_rate']*100:.2f}% across {anom_res['test_rows']} test cycles.
-- **Held-Out Test Rule Findings**: `{json.dumps(anom_res['metrics']['test_rule_findings'])}`
+- **ML Outlier Detector**: Isolation Forest (`200` trees, `contamination=0.05`) fitted on dynamic step/thermal/power deviations across clean development NASA cycles, with 5th-percentile score thresholds calibrated **per ambient thermal regime on dev cells only**: `{regimes_txt}`.
+- **Held-Out Test Isolation Forest Outliers**: **{round(anom_res['metrics']['test_statistical_anomaly_rate'] * anom_res['test_rows'])} / {anom_res['test_rows']} cycles ({anom_res['metrics']['test_statistical_anomaly_rate']*100:.2f}%)**.
+- **Deterministic Engineering & Monitoring Rule Triggers (separate from Isolation Forest)**: `{json.dumps(anom_res['metrics']['test_rule_findings'])}` (the 77 monitoring triggers are deterministic `MON_RE_RESISTANCE_GROWTH` threshold alerts where `Re` grew `25%–50%`, separate from the 4.98% ML outlier count).
 """
     (reports_dir / "nasa_final_model_evaluation.md").write_text(report_md, encoding="utf-8")
     print("[Evaluation] Saved reports/nasa_final_model_evaluation.md and all SHAP/residual plots!")

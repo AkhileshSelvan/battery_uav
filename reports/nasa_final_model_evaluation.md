@@ -89,6 +89,6 @@
 
 ## 5. Hybrid Anomaly Detection Summary
 
-- **Model**: Isolation Forest (`200` trees, `contamination=0.05`) fitted on dynamic step/thermal/power deviations across clean development NASA cycles, with 5th-percentile score thresholds calibrated **per ambient thermal regime on dev cells only**: `{"global": -0.0, "cold": -0.032665, "hot": -0.028834, "room": 0.04707}`. Combined with deterministic NASA engineering/data-quality rules (`DQ_*`, `MON_*`, `ENG_*`).
-- **Held-Out Test Statistical Anomaly Rate**: 4.98% across 643 test cycles.
-- **Held-Out Test Rule Findings**: `{"Data Quality Error": 0, "Statistical Anomaly": 77, "Confirmed Engineering Fault": 78}`
+- **ML Outlier Detector**: Isolation Forest (`200` trees, `contamination=0.05`) fitted on dynamic step/thermal/power deviations across clean development NASA cycles, with 5th-percentile score thresholds calibrated **per ambient thermal regime on dev cells only**: `{"global": -0.0, "cold": -0.032665, "hot": -0.028834, "room": 0.04707}`.
+- **Held-Out Test Isolation Forest Outliers**: **32 / 643 cycles (4.98%)**.
+- **Deterministic Engineering & Monitoring Rule Triggers (separate from Isolation Forest)**: `{"Data Quality Error": 0, "Statistical Anomaly": 77, "Confirmed Engineering Fault": 78}` (the 77 monitoring triggers are deterministic `MON_RE_RESISTANCE_GROWTH` threshold alerts where `Re` grew `25%–50%`, separate from the 4.98% ML outlier count).
