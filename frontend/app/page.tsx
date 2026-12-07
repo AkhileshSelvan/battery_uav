@@ -29,6 +29,7 @@ import { Header, type View } from "@/components/Header";
 import { HealthForecastGrid } from "@/components/HealthForecastGrid";
 import { InspectionReport } from "@/components/InspectionReport";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { MissionReadiness } from "@/components/MissionReadiness";
 import { ModelPerformance } from "@/components/ModelPerformance";
 import { NlpIntelligence } from "@/components/NlpIntelligence";
 import { OperationalForecasts } from "@/components/OperationalForecasts";
@@ -222,9 +223,10 @@ export default function Page() {
             <HealthForecastGrid pred={pred} />
             <OperationalForecasts pred={pred} />
             <DegradationCharts history={history} selectedCycle={overview?.selected_cycle_idx ?? cycleIdx ?? null} />
+            <DiagnosticsPanel pred={pred} />
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              <DiagnosticsPanel pred={pred} />
               <MaintenancePanel pred={pred} />
+              <MissionReadiness overview={overview} pred={pred} />
             </div>
             <NlpIntelligence pred={pred} />
           </>

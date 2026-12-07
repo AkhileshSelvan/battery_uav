@@ -3,6 +3,7 @@
 import { humanizeDiagnosticCode, humanizeFeature, humanizePartition } from "@/lib/labels";
 import type { BatteryOverviewResponse, PredictionResponse } from "@/lib/types";
 import { fmt } from "@/lib/ui";
+import { evaluateDutyProfile } from "./MissionReadiness";
 
 export function InspectionReport({
   overview,
@@ -22,6 +23,11 @@ export function InspectionReport({
   const m = pred.maintenance;
   const r = pred.readiness;
   const anom = pred.anomaly;
+  const stdEligibility = evaluateDutyProfile(
+    { id: "standard", label: "Standard Duty (2 A)", targetMin: 30, avgW: 7.0, peakW: 8.5, requiredWh: 3.5, summary: "2 A nominal discharge" },
+    overview,
+    pred,
+  );
 
   return (
     <div className="hidden print:block text-[11px] leading-snug text-ink">
@@ -258,7 +264,10 @@ export function InspectionReport({
           </p>
           <p className="mt-0.5 text-[10px] text-ink-2">{m.action}</p>
           <p className="mt-1 text-[10px]">
-            <b>Readiness ({r.readiness_status}):</b> {r.summary}
+            <b>Standard Duty Eligibility ({stdEligibility.verdict}):</b> {stdEligibility.marginPct}% reserve margin ({stdEligibility.estMinutes} min est.). {stdEligibility.limitingFactor}
+          </p>
+          <p className="mt-0.5 text-[10px] text-ink-mute">
+            Overall Readiness ({r.readiness_status}): {r.summary}
           </p>
         </div>
       </section>
