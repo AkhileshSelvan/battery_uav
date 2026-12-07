@@ -15,7 +15,7 @@ from src.evaluation.validation import verify_horizon_causality, verify_no_group_
 from src.models.anomaly_model import train_anomaly_model
 from src.models.capacity_model import train_capacity_model
 from src.models.model_registry import ModelRegistry
-from src.models.power_model import train_operational_models
+from src.models.power_model import evaluate_operational_persistence_baselines, train_operational_models
 from src.models.rul_model import train_rul_model
 from src.models.soh_model import train_soh_model
 from src.utils.config import load_config, resolve_path
@@ -50,6 +50,7 @@ def run_all_nasa_training_and_evaluation() -> None:
     all_comparison_rows.extend(rul_res["comparison_rows"])
     for r in train_operational_models():
         all_comparison_rows.extend(r["comparison_rows"])
+    all_comparison_rows.extend(evaluate_operational_persistence_baselines())
     anom_res = train_anomaly_model()
 
     comp_df = pd.DataFrame(all_comparison_rows)
@@ -71,7 +72,21 @@ def run_all_nasa_training_and_evaluation() -> None:
     shap_t = compute_global_shap_and_plots("temperature_model", test_ts, "NASA Temperature Forecasting", "degC")
     generate_nasa_summary_plots()
 
-    # 4. Write reports/nasa_final_model_evaluation.md
+    shap_map = {
+        "soh": shap_soh, "capacity": shap_cap, "rul": shap_rul,
+        "voltage": shap_v, "current": shap_i, "power": shap_p,
+        "energy": shap_e, "temperature": shap_t,
+    }
+    _write_evaluation_report(comp_df, rul_res, anom_res, shap_map, config, reports_dir)
+
+def _write_evaluation_report(
+    comp_df: pd.DataFrame,
+    rul_res: dict[str, Any],
+    anom_res: dict[str, Any],
+    shap_map: dict[str, list[dict[str, Any]]],
+    config: dict[str, Any],
+    reports_dir: Any,
+) -> None:
     reg = ModelRegistry()
     status = reg.status_summary()
 
@@ -101,6 +116,7 @@ def run_all_nasa_training_and_evaluation() -> None:
         )
     uq_table = "\n".join(uq_rows)
 
+    regimes_txt = json.dumps(anom_res["metrics"].get("regime_thresholds", {}))
     report_md = f"""# NASA PCoE Battery Intelligence — Final Model Evaluation Report
 
 ## 1. Dataset & Validation Design (NASA-Only)
@@ -109,10 +125,10 @@ def run_all_nasa_training_and_evaluation() -> None:
 - **Battery-Wise Validation Strategy**:
   - **Untouched Held-Out Test Batteries (7 cells)**: `{config['splits']['test_batteries']}` spanning 4 °C, 22 °C, 24 °C, and 43 °C ambient regimes and CC, pulsed, and multi-load profiles.
   - **5-Fold Battery-Wise `GroupKFold` CV (27 development cells)**: Used strictly inside `dev` for hyperparameter tuning (`RandomizedSearchCV`), model selection (`XGBoost` vs `LightGBM` vs `RandomForest` by out-of-fold CV MAE), and split conformal residual calibration.
-  - **Chronological Within-Battery Validation**: Operational time-series models (`Voltage`, `Current`, `Power`, `Energy`, `Temperature`) are additionally evaluated on the final 15% chronological cycles of each battery.
+  - **Chronological Within-Battery Validation**: Operational time-series models (`Voltage`, `Current`, `Power`, `Energy`, `Temperature`) are additionally evaluated on the final 15% chronological cycles of each battery, plus a naive `+30 s` Persistence Baseline (`y(t+30s) = y(t)`).
   - **Censoring & Crash-Cohort Safeguards**: Software-crash cells (`B0049`–`B0052`) and conditioning dips are excluded from clean regression fitting; RUL supervision uses strictly uncensored run-to-failure cells (`{rul_res['censoring_evaluation']['uncensored_cells_total']}` cells), with `{rul_res['censoring_evaluation']['censored_cells_total']}` right-censored cells verified separately (`{rul_res['censoring_evaluation']['upper_bound_consistency_rate']*100:.1f}%` conformal upper-bound consistency).
 
-## 2. Model Comparison Table (XGBoost vs. LightGBM vs. Random Forest)
+## 2. Model Comparison Table (XGBoost vs. LightGBM vs. Random Forest + Persistence Baseline)
 
 {comp_md}
 
@@ -126,18 +142,18 @@ def run_all_nasa_training_and_evaluation() -> None:
 
 > **Scientific Note**: SHAP attributions quantify learned statistical feature contributions in the trained tree ensemble and do not prove physical causation independently.
 
-- **Future SoH Forecasting**: {_fmt_top5(shap_soh)}
-- **Capacity Degradation**: {_fmt_top5(shap_cap)}
-- **Remaining Useful Life (RUL)**: {_fmt_top5(shap_rul)}
-- **Voltage Forecasting**: {_fmt_top5(shap_v)}
-- **Current Forecasting**: {_fmt_top5(shap_i)}
-- **Power Forecasting**: {_fmt_top5(shap_p)}
-- **Remaining Cycle Energy**: {_fmt_top5(shap_e)}
-- **Temperature Forecasting**: {_fmt_top5(shap_t)}
+- **Future SoH Forecasting**: {_fmt_top5(shap_map['soh'])}
+- **Capacity Degradation**: {_fmt_top5(shap_map['capacity'])}
+- **Remaining Useful Life (RUL)**: {_fmt_top5(shap_map['rul'])}
+- **Voltage Forecasting**: {_fmt_top5(shap_map['voltage'])}
+- **Current Forecasting**: {_fmt_top5(shap_map['current'])}
+- **Power Forecasting**: {_fmt_top5(shap_map['power'])}
+- **Remaining Cycle Energy**: {_fmt_top5(shap_map['energy'])}
+- **Temperature Forecasting**: {_fmt_top5(shap_map['temperature'])}
 
 ## 5. Hybrid Anomaly Detection Summary
 
-- **Model**: Isolation Forest (`200` trees, `contamination=0.05`) fitted strictly on clean development NASA cycles + deterministic NASA engineering/data-quality rules (`DQ_*`, `MON_*`, `ENG_*`).
+- **Model**: Isolation Forest (`200` trees, `contamination=0.05`) fitted on dynamic step/thermal/power deviations across clean development NASA cycles, with 5th-percentile score thresholds calibrated **per ambient thermal regime on dev cells only**: `{regimes_txt}`. Combined with deterministic NASA engineering/data-quality rules (`DQ_*`, `MON_*`, `ENG_*`).
 - **Held-Out Test Statistical Anomaly Rate**: {anom_res['metrics']['test_statistical_anomaly_rate']*100:.2f}% across {anom_res['test_rows']} test cycles.
 - **Held-Out Test Rule Findings**: `{json.dumps(anom_res['metrics']['test_rule_findings'])}`
 """
@@ -145,5 +161,44 @@ def run_all_nasa_training_and_evaluation() -> None:
     print("[Evaluation] Saved reports/nasa_final_model_evaluation.md and all SHAP/residual plots!")
 
 
+def refresh_rul_anomaly_and_persistence() -> None:
+    """Retrain RUL + per-regime Anomaly, update +30s persistence baseline rows, and refresh reports."""
+    config = load_config()
+    proc_dir = resolve_path(config["paths"]["processed_dir"])
+    reports_dir = resolve_path(config["paths"]["reports_dir"])
+
+    rul_ds = pd.read_parquet(proc_dir / "nasa_rul_dataset.parquet")
+    assert verify_no_group_overlap(rul_ds, "battery_id", "split")["valid"]
+
+    rul_res = train_rul_model()
+    anom_res = train_anomaly_model()
+    pers_rows = evaluate_operational_persistence_baselines()
+
+    comp_df = pd.read_csv(reports_dir / "nasa_model_comparison.csv")
+    # Replace RUL rows and any existing Persistence Baseline rows
+    comp_df = comp_df[
+        (comp_df["task"] != "NASA RUL Prediction (Cycles to 80% Initial Cap)")
+        & (~comp_df["model_name"].astype(str).str.startswith("Persistence Baseline"))
+    ].copy()
+    comp_df = pd.concat([comp_df, pd.DataFrame(rul_res["comparison_rows"]), pd.DataFrame(pers_rows)], ignore_index=True)
+    comp_df.to_csv(reports_dir / "nasa_model_comparison.csv", index=False)
+    print(f"[Evaluation] Updated reports/nasa_model_comparison.csv ({len(comp_df)} rows)")
+
+    test_rul = rul_ds[(rul_ds["split"] == "test") & (~rul_ds["is_censored"]) & rul_ds["rul_cycles"].notna()]
+    shap_rul = compute_global_shap_and_plots("rul_model", test_rul, "NASA RUL Prediction", "cycles")
+    reg = ModelRegistry()
+    st = reg.status_summary()
+    shap_map = {
+        k: (shap_rul if k == "rul" else st[k].get("global_shap_importance", []))
+        for k in ("soh", "capacity", "rul", "voltage", "current", "power", "energy", "temperature")
+    }
+    _write_evaluation_report(comp_df, rul_res, anom_res, shap_map, config, reports_dir)
+
+
 if __name__ == "__main__":
-    run_all_nasa_training_and_evaluation()
+    import sys
+
+    if "--refresh-updates" in sys.argv:
+        refresh_rul_anomaly_and_persistence()
+    else:
+        run_all_nasa_training_and_evaluation()

@@ -10,8 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 import joblib
+import numpy as np
 import pandas as pd
 
+from src.evaluation.metrics import compute_regression_metrics
 from src.features.engineering import NASA_TS_FEATURES
 from src.models.trainer import train_and_select_chronological, train_and_select_groupcv
 from src.utils.config import load_config, resolve_path
@@ -84,6 +86,60 @@ def train_operational_models() -> list[dict[str, Any]]:
         joblib.dump(art, models_dir / f"{stem}.joblib")
 
     return all_results
+
+
+def evaluate_operational_persistence_baselines() -> list[dict[str, Any]]:
+    """Evaluate simple persistence baseline y(t+30s) = y(t) on both unseen test cells and chronological test."""
+    config = load_config()
+    proc_dir = resolve_path(config["paths"]["processed_dir"])
+    df = pd.read_parquet(proc_dir / "nasa_ts_forecast_features.parquet").iloc[::10].copy().reset_index(drop=True)
+
+    df_dev = df[df["split"] == "dev"]
+    df_test = df[df["split"] == "test"]
+    c_train = df[df["chrono_split"] == "train"]
+    c_val = df[df["chrono_split"] == "val"]
+    c_test = df[df["chrono_split"] == "test"]
+
+    pairs = [
+        ("NASA Voltage Forecasting (V)", "target_future_voltage_V", "Voltage_measured", True),
+        ("NASA Current Forecasting (A)", "target_future_current_A", "Current_measured", False),
+        ("NASA Power Forecasting (W)", "target_future_power_W", "power_discharge_W", False),
+        ("NASA Temperature Forecasting (degC)", "target_future_temp_degC", "Temperature_measured", True),
+    ]
+
+    def _safe_mape(yt: np.ndarray, yp: np.ndarray, allow: bool) -> float | None:
+        if not allow:
+            return None
+        mask = np.abs(yt) > 0.1
+        return round(float(np.mean(np.abs((yt[mask] - yp[mask]) / yt[mask])) * 100.0), 3) if np.any(mask) else None
+
+    rows: list[dict[str, Any]] = []
+    for base_label, target_col, cur_col, allow_mape in pairs:
+        for mode_suffix, val_mode, tr_df, va_df, te_df in [
+            ("(Unseen Cells)", "5-Fold Battery GroupKFold + Held-Out Test", df_dev, df_dev, df_test),
+            ("(Chronological)", "Chronological (70% train / 15% val / 15% test cycles)", c_train, c_val, c_test),
+        ]:
+            m_tr = compute_regression_metrics(tr_df[target_col].to_numpy(dtype=float), tr_df[cur_col].to_numpy(dtype=float))
+            m_va = compute_regression_metrics(va_df[target_col].to_numpy(dtype=float), va_df[cur_col].to_numpy(dtype=float))
+            m_te = compute_regression_metrics(te_df[target_col].to_numpy(dtype=float), te_df[cur_col].to_numpy(dtype=float))
+            rows.append({
+                "task": f"{base_label} {mode_suffix}",
+                "validation_mode": val_mode,
+                "model_name": "Persistence Baseline y(t+30s)=y(t)",
+                "target_variable": target_col,
+                "train_mae": round(m_tr["mae"], 4),
+                "val_mae": round(m_va["mae"], 4),
+                "test_mae": round(m_te["mae"], 4),
+                "test_rmse": round(m_te["rmse"], 4),
+                "test_r2": round(m_te["r2"], 4),
+                "test_mape_pct": _safe_mape(te_df[target_col].to_numpy(dtype=float), te_df[cur_col].to_numpy(dtype=float), allow_mape),
+                "val_rmse": round(m_va["rmse"], 4),
+                "val_r2": round(m_va["r2"], 4),
+                "training_duration_s": 0.0,
+                "best_params": "{}",
+                "selected": False,
+            })
+    return rows
 
 
 if __name__ == "__main__":

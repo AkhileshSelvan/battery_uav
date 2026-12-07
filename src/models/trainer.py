@@ -107,6 +107,7 @@ def train_and_select_groupcv(
     allow_mape: bool = True,
     n_iter_search: int = 5,
     seed: int = 42,
+    candidate_override: dict[str, tuple[Any, dict[str, list[Any]]]] | None = None,
 ) -> dict[str, Any]:
     """Train XGBoost, LightGBM, and RandomForest using Battery-Wise GroupKFold CV on dev,
     select best model strictly on out-of-fold CV MAE, calibrate split conformal interval
@@ -132,7 +133,7 @@ def train_and_select_groupcv(
     n_splits = min(cv_folds, max(2, n_groups))
     gkf = GroupKFold(n_splits=n_splits)
 
-    candidates = _candidate_estimators(seed=seed)
+    candidates = candidate_override if candidate_override is not None else _candidate_estimators(seed=seed)
     results = []
     fitted_pipes: dict[str, Pipeline] = {}
     oof_preds_map: dict[str, np.ndarray] = {}
@@ -291,7 +292,7 @@ def train_and_select_chronological(
     X_te, y_te = df_test[feature_cols], df_test[target_col].to_numpy(float)
 
     gkf = GroupKFold(n_splits=min(3, max(2, len(np.unique(g_tr)))))
-    candidates = _candidate_estimators(seed=seed)
+    candidates = candidate_override if candidate_override is not None else _candidate_estimators(seed=seed)
     results, pipes, val_preds, test_preds = [], {}, {}, {}
 
     for model_name, (estimator, param_dist) in candidates.items():

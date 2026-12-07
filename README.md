@@ -25,10 +25,18 @@ A scientifically grounded, leakage-free Machine Learning, Conformal Uncertainty,
 
 ## 3. Run Locally
 
-### Rebuild Processed Data & Train All NASA Models
+### Pre-Trained Models & Dataset Setup
+- **Pre-trained models included (`artifacts/models/`):** All **9 production `.joblib` models** (`soh`, `capacity`, `rul`, `voltage`, `current`, `power`, `energy`, `temperature`, `anomaly`, ~`28 MB` total) are committed directly in the repository so you do not need to re-run full training (`~25 min`) to start the API.
+- **Processed data (`data/processed/`):** `nasa_ts_forecast_features.parquet` (`141.4 MB`) exceeds GitHub's `100 MB` file limit and is excluded from Git. Either:
+  1. Download & extract the `nasa_release_assets.zip` bundle from **GitHub Releases** (built with `python scripts/build_release_bundle.py`), **or**
+  2. Rebuild the processed `.parquet` tables from the NASA PCoE raw dataset in `< 1 min`:
 ```powershell
 python -m src.data.preprocessing
 python -m src.features.engineering
+```
+
+### Re-Train Models & Run Test Suite (Optional)
+```powershell
 python -u -m src.models.train_all
 pytest -v
 ```

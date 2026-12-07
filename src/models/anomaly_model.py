@@ -21,17 +21,28 @@ from sklearn.preprocessing import StandardScaler
 from src.utils.config import load_config, resolve_path
 
 
+# Dynamic step & operating-condition features for Isolation Forest (excludes slow cumulative aging)
 ANOMALY_FEATURES = [
-    "soh_initial_pct",
     "delta_soh_1cyc",
     "capacity_fade_rate_per_cycle",
-    "re_growth_pct",
-    "rct_growth_pct",
+    "delta_re_1cyc_mOhm",
+    "delta_rct_1cyc_mOhm",
     "max_temp_degC",
     "temp_rise_degC",
     "voltage_drop_V",
     "mean_power_W",
 ]
+
+
+def _ambient_regime(temp_c: Any) -> str:
+    if temp_c is None or pd.isna(temp_c):
+        return "room"
+    t = float(temp_c)
+    if t <= 10.0:
+        return "cold"
+    if t >= 35.0:
+        return "hot"
+    return "room"
 
 
 def evaluate_engineering_rules(row: dict[str, Any], cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -141,7 +152,7 @@ def evaluate_engineering_rules(row: dict[str, Any], cfg: dict[str, Any] | None =
 
 
 def train_anomaly_model() -> dict[str, Any]:
-    """Fit Isolation Forest strictly on clean development NASA cycles and evaluate on held-out test."""
+    """Fit Isolation Forest on clean dev NASA cycles and calibrate p05 thresholds per ambient regime (dev-only)."""
     config = load_config()
     proc_dir = resolve_path(config["paths"]["processed_dir"])
     models_dir = resolve_path(config["paths"]["models_dir"])
@@ -163,9 +174,25 @@ def train_anomaly_model() -> dict[str, Any]:
     ])
     pipe.fit(df_train[ANOMALY_FEATURES])
 
-    test_pred = pipe.predict(df_test[ANOMALY_FEATURES])
+    # Calibrate 5th-percentile score thresholds per ambient thermal regime strictly on dev data
+    dev_scores = pipe.decision_function(df_train[ANOMALY_FEATURES])
+    df_train["_score"] = dev_scores
+    df_train["_regime"] = df_train["ambient_temperature"].apply(_ambient_regime)
+    global_p05 = float(np.percentile(dev_scores, 5.0))
+    regime_thresholds: dict[str, float] = {"global": round(global_p05, 6)}
+    for reg, grp in df_train.groupby("_regime"):
+        if len(grp) >= 20:
+            regime_thresholds[str(reg)] = round(float(np.percentile(grp["_score"], 5.0)), 6)
+        else:
+            regime_thresholds[str(reg)] = round(global_p05, 6)
+
     test_scores = pipe.decision_function(df_test[ANOMALY_FEATURES])
-    stat_anom_rate = float(np.mean(test_pred == -1))
+    test_regimes = df_test["ambient_temperature"].apply(_ambient_regime).tolist()
+    test_flags = [
+        bool(sc < regime_thresholds.get(reg, global_p05))
+        for sc, reg in zip(test_scores, test_regimes)
+    ]
+    stat_anom_rate = float(np.mean(test_flags))
 
     rule_counts = {"Data Quality Error": 0, "Statistical Anomaly": 0, "Confirmed Engineering Fault": 0}
     for row in df_test.to_dict(orient="records"):
@@ -180,6 +207,7 @@ def train_anomaly_model() -> dict[str, Any]:
         "trained_at": pd.Timestamp.utcnow().isoformat(),
         "feature_cols": ANOMALY_FEATURES,
         "pipeline": pipe,
+        "regime_thresholds": regime_thresholds,
         "train_groups": int(df_train["battery_id"].nunique()),
         "test_groups": int(df_test["battery_id"].nunique()),
         "test_battery_ids": sorted(df_test["battery_id"].unique().tolist()),
@@ -188,11 +216,12 @@ def train_anomaly_model() -> dict[str, Any]:
         "metrics": {
             "test_statistical_anomaly_rate": round(stat_anom_rate, 4),
             "test_score_p05": round(float(np.percentile(test_scores, 5)), 4),
+            "regime_thresholds": regime_thresholds,
             "test_rule_findings": rule_counts,
         },
     }
     joblib.dump(payload, models_dir / "anomaly_model.joblib")
-    print(f"[Anomaly] Fitted on {len(df_train)} clean dev NASA cycles | Test stat rate={stat_anom_rate:.3f} | Rules={rule_counts}")
+    print(f"[Anomaly] Fitted on {len(df_train)} clean dev NASA cycles | Regimes={regime_thresholds} | Test stat rate={stat_anom_rate:.3f} | Rules={rule_counts}")
     return payload
 
 
@@ -205,15 +234,22 @@ def detect_anomalies(row: dict[str, Any], artifact: dict[str, Any] | None = None
     anomaly_score = None
     if artifact is not None:
         X = pd.DataFrame([{c: row.get(c, np.nan) for c in artifact["feature_cols"]}])
-        pred = int(artifact["pipeline"].predict(X)[0])
         anomaly_score = float(artifact["pipeline"].decision_function(X)[0])
-        if pred == -1:
+        reg_thresh = artifact.get("regime_thresholds")
+        if reg_thresh:
+            reg = _ambient_regime(row.get("ambient_temperature"))
+            thr = float(reg_thresh.get(reg, reg_thresh.get("global", 0.0)))
+            is_outlier = anomaly_score < thr
+        else:
+            is_outlier = int(artifact["pipeline"].predict(X)[0]) == -1
+
+        if is_outlier:
             stat_anomaly = True
             findings.append({
                 "category": "Statistical Anomaly",
                 "severity": "medium",
                 "code": "ML_ISOLATION_FOREST_OUTLIER",
-                "detail": f"Multivariate cycle profile deviates from normal NASA baseline (score={anomaly_score:.3f}).",
+                "detail": f"Multivariate cycle dynamics deviate from ambient-regime NASA baseline (score={anomaly_score:.3f}).",
             })
 
     if any(f["category"] == "Confirmed Engineering Fault" for f in findings):
