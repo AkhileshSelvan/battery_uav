@@ -1,0 +1,224 @@
+"""Comprehensive pytest suite for 2RC-ECM, EKF SoC/SoP, Coulomb drift, Hybrid SoH NN,
+Unsupervised Autoencoder XAI, Particle Filter RUL, 4 synthetic faults, and API endpoints.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pandas as pd
+import torch
+from fastapi.testclient import TestClient
+
+from backend.main import app
+from src.models.autoencoder_anomaly import AutoencoderAnomalyDetector
+from src.models.pack_twin import PackDigitalTwin
+from src.models.particle_filter_rul import ParticleFilterRUL
+from src.models.soh_hybrid_nn import HYBRID_HI_FEATURES, predict_hybrid_soh_sequence
+from src.physics.ekf_estimator import EKFSoCEstimator, TwoRCECM
+from src.utils.config import load_config, resolve_path
+from tests.fault_injector import (
+    SYNTHETIC_FAULTS,
+    inject_accelerated_fade,
+    inject_coulomb_drift,
+    inject_fault_into_pack,
+    inject_resistance_surge,
+    inject_thermal_excursion,
+)
+
+
+def test_ecm_params_artifact_and_temperature_physics() -> None:
+    cfg = load_config()
+    ecm_path = resolve_path(cfg["paths"]["ecm_params_path"])
+    assert ecm_path.exists(), f"Missing {ecm_path}"
+
+    with open(ecm_path, "r", encoding="utf-8") as fh:
+        ecm_json = json.load(fh)
+
+    tables = ecm_json["temperature_tables"]
+    for temp_key in ("0", "25", "45"):
+        assert temp_key in tables
+        tb = tables[temp_key]
+        for param in ("R0_ohm", "R1_ohm", "C1_F", "R2_ohm", "C2_F"):
+            assert tb[param] > 0.0
+        ocv = np.asarray(tb["ocv_voltage_V"], dtype=float)
+        assert len(ocv) == 21
+        assert np.all(np.diff(ocv) >= 0.0)
+        assert 3.0 <= ocv[0] <= 3.55
+        assert 4.0 <= ocv[-1] <= 4.25
+
+    # Physical temperature scaling: internal ohmic resistance increases at cold temperatures
+    assert tables["0"]["R0_ohm"] > tables["25"]["R0_ohm"] > tables["45"]["R0_ohm"]
+    val = ecm_json["held_out_test_validation"]
+    assert val["25"]["test_voltage_rmse_mV"] < 150.0
+    assert val["45"]["test_voltage_rmse_mV"] < 150.0
+
+
+def test_ekf_soc_sop_and_coulomb_drift() -> None:
+    cfg = load_config()
+    ts = pd.read_parquet(resolve_path(cfg["paths"]["processed_dir"]) / "nasa_discharge_timeseries.parquet")
+    sub = ts[(ts["battery_id"] == "B0028") & (ts["cycle_idx"] == 2)].sort_values("Time").reset_index(drop=True)
+
+    ecm = TwoRCECM.from_json()
+    ekf = EKFSoCEstimator(ecm=ecm, q_eff_ah=float(sub["cycle_capacity_Ah"].iloc[0]))
+    steps = ekf.run_trajectory(
+        t_s=sub["Time"].to_numpy(dtype=float),
+        voltage_v=sub["Voltage_measured"].to_numpy(dtype=float),
+        current_a=sub["Current_measured"].to_numpy(dtype=float),
+        temp_c=sub["Temperature_measured"].to_numpy(dtype=float),
+        discharge_negative=True,
+        initial_soc=1.0,
+    )
+    mean_innov_mv = float(np.mean([abs(s.innovation_v) for s in steps]) * 1000.0)
+    assert mean_innov_mv < 60.0
+    assert steps[len(steps) // 2].sop_discharge_w > 5.0
+    assert steps[-1].soc_ekf_pct < 25.0
+
+    # Inject current bias -> Coulomb drift must trigger
+    drifted_df = inject_coulomb_drift(sub, bias_a=0.65, start_frac=0.10)
+    ekf_fault = EKFSoCEstimator(ecm=ecm, q_eff_ah=float(sub["cycle_capacity_Ah"].iloc[0]))
+    fault_steps = ekf_fault.run_trajectory(
+        t_s=drifted_df["Time"].to_numpy(dtype=float),
+        voltage_v=drifted_df["Voltage_measured"].to_numpy(dtype=float),
+        current_a=drifted_df["Current_measured"].to_numpy(dtype=float),
+        temp_c=drifted_df["Temperature_measured"].to_numpy(dtype=float),
+        discharge_negative=True,
+        initial_soc=1.0,
+        coulomb_drift_threshold_pct=3.5,
+    )
+    assert any(s.coulomb_drift_detected for s in fault_steps)
+    assert max(abs(s.coulomb_drift_pct) for s in fault_steps) >= 3.5
+
+
+def test_hybrid_soh_nn_checkpoint_and_loco_cv() -> None:
+    cfg = load_config()
+    pt_path = resolve_path(cfg["paths"]["soh_hybrid_nn_path"])
+    assert pt_path.exists(), f"Missing {pt_path}"
+
+    ckpt = torch.load(pt_path, map_location="cpu", weights_only=False)
+    for req_hi in ("rdc_ohm", "cc_charge_duration_s", "voltage_drop_slope_V_per_s", "temp_rise_degC"):
+        assert req_hi in ckpt["feature_cols"]
+    assert ckpt["loco_cv_metrics"]["n_dev_cells"] >= 18
+    assert ckpt["held_out_test_metrics"]["test_mae_pct"] < 6.5
+    assert ckpt["held_out_test_metrics"]["test_r2"] > 0.55
+
+    hi_df = pd.read_parquet(resolve_path(cfg["paths"]["processed_dir"]) / "nasa_hybrid_hi_dataset.parquet")
+    b0007_seq = hi_df[(hi_df["battery_id"] == "B0007") & (hi_df["cycle_idx"] <= 20)].sort_values("cycle_idx")
+    pred_soh = predict_hybrid_soh_sequence(b0007_seq[HYBRID_HI_FEATURES], checkpoint_path=pt_path)
+    true_soh = float(b0007_seq.iloc[-1]["soh_initial_pct"])
+    assert abs(pred_soh - true_soh) < 10.0
+
+
+def test_autoencoder_unsupervised_p99_and_xai() -> None:
+    cfg = load_config()
+    ae_path = resolve_path(cfg["paths"]["autoencoder_path"])
+    assert ae_path.exists(), f"Missing {ae_path}"
+
+    ckpt = torch.load(ae_path, map_location="cpu", weights_only=False)
+    assert ckpt["threshold_percentile"] == 99.0
+    assert ckpt["threshold_mse_p99"] > 0.0
+
+    ts = pd.read_parquet(resolve_path(cfg["paths"]["processed_dir"]) / "nasa_discharge_timeseries.parquet")
+    healthy_df = ts[(ts["battery_id"] == "B0007") & (ts["cycle_idx"] == 5)].sort_values("Time").reset_index(drop=True)
+
+    detector = AutoencoderAnomalyDetector(checkpoint_path=ae_path)
+    clean_res = detector.score_telemetry(healthy_df)
+    assert clean_res["is_anomalous"] is False
+
+    # Inject thermal fault and verify XAI points to thermal channel
+    therm_df = inject_thermal_excursion(healthy_df, peak_delta_c=22.0)
+    therm_res = detector.score_telemetry(therm_df)
+    assert therm_res["is_anomalous"] is True
+    assert therm_res["top_faulty_channel"] in {"temp_above_ambient_degC", "temp_degC", "dT_dt_degC_per_s"}
+
+
+def test_particle_filter_rul_800_particles() -> None:
+    cfg = load_config()
+    pf_path = resolve_path(cfg["paths"]["particle_filter_path"])
+    assert pf_path.exists(), f"Missing {pf_path}"
+
+    cycles = pd.read_parquet(resolve_path(cfg["paths"]["processed_dir"]) / "nasa_cycle_features.parquet")
+    b0018 = cycles[(cycles["battery_id"] == "B0018") & cycles["is_clean_cycle"] & (cycles["soh_initial_pct"] > 80.0)].sort_values("cycle_idx")
+
+    pf = ParticleFilterRUL.from_json(regime="room", n_particles=800, seed=42, path=pf_path)
+    first_re = float(b0018["last_Re_Ohm"].dropna().iloc[0])
+    for row in b0018.iloc[:35].itertuples(index=False):
+        r_ratio = float(row.last_Re_Ohm) / first_re if pd.notna(row.last_Re_Ohm) else None
+        pf.update(int(row.cycle_idx), float(row.soh_initial_pct), observed_resistance_ratio=r_ratio)
+
+    proj = pf.predict_rul(eol_soh_pct=80.0)
+    assert 500 <= proj["n_particles"] <= 1000
+    assert proj["eol_threshold_pct"] == 80.0
+    assert proj["rul_lower_p05_cycles"] <= proj["rul_median_cycles"] <= proj["rul_upper_p95_cycles"]
+    assert proj["rul_median_cycles"] > 0.0
+
+
+def test_fault_injector_all_4_synthetic_faults() -> None:
+    assert len(SYNTHETIC_FAULTS) == 4
+    cfg = load_config()
+    proc = resolve_path(cfg["paths"]["processed_dir"])
+    cycles = pd.read_parquet(proc / "nasa_cycle_features.parquet")
+    ts = pd.read_parquet(proc / "nasa_discharge_timeseries.parquet")
+
+    pack_map = {"C1": "B0005", "C2": "B0006", "C3": "B0007", "C4": "B0018"}
+    ts_map = {}
+    cyc_map = {}
+    for cid, bid in pack_map.items():
+        cyc_map[cid] = cycles[(cycles["battery_id"] == bid) & cycles["is_clean_cycle"] & (cycles["cycle_idx"] <= 20)].sort_values("cycle_idx")
+        ts_map[cid] = ts[(ts["battery_id"] == bid) & (ts["cycle_idx"] == 10)].sort_values("Time")
+
+    twin = PackDigitalTwin()
+    nominal = twin.evaluate_pack(ts_map, cyc_map, n_particles=600)
+    assert nominal["autoencoder_pack_xai"]["pack_anomalous"] is False
+    assert nominal["coulomb_drift_cells"] == []
+
+    # Fault 1: Coulomb drift
+    ts_f1, cyc_f1, _ = inject_fault_into_pack(ts_map, cyc_map, "coulomb_drift", target_cell="C4")
+    res_f1 = twin.evaluate_pack(ts_f1, cyc_f1, n_particles=600)
+    assert res_f1["coulomb_drift_cells"] == ["C4"]
+    assert res_f1["cells"]["C4"]["ecm_ekf"]["max_abs_coulomb_drift_pct"] >= 8.0
+
+    # Fault 2: Resistance surge / voltage sag
+    ts_f2, cyc_f2, _ = inject_fault_into_pack(ts_map, cyc_map, "resistance_surge", target_cell="C4")
+    res_f2 = twin.evaluate_pack(ts_f2, cyc_f2, n_particles=600)
+    assert res_f2["autoencoder_pack_xai"]["pack_anomalous"] is True
+    assert res_f2["autoencoder_pack_xai"]["faulty_cell_id"] == "C4"
+    assert res_f2["autoencoder_pack_xai"]["faulty_sensor_channel"] in {"voltage_V", "dv_dt_V_per_s"}
+    assert res_f2["cells"]["C4"]["ecm_ekf"]["mean_abs_innovation_mV"] > nominal["cells"]["C4"]["ecm_ekf"]["mean_abs_innovation_mV"]
+
+    # Fault 3: Thermal excursion
+    ts_f3, cyc_f3, _ = inject_fault_into_pack(ts_map, cyc_map, "thermal_excursion", target_cell="C4")
+    res_f3 = twin.evaluate_pack(ts_f3, cyc_f3, n_particles=600)
+    assert res_f3["autoencoder_pack_xai"]["pack_anomalous"] is True
+    assert res_f3["autoencoder_pack_xai"]["faulty_cell_id"] == "C4"
+    assert res_f3["autoencoder_pack_xai"]["faulty_sensor_channel"] in {"temp_above_ambient_degC", "temp_degC", "dT_dt_degC_per_s"}
+
+    # Fault 4: Accelerated capacity fade
+    ts_f4, cyc_f4, _ = inject_fault_into_pack(ts_map, cyc_map, "accelerated_fade", target_cell="C4")
+    res_f4 = twin.evaluate_pack(ts_f4, cyc_f4, n_particles=600)
+    assert res_f4["cells"]["C4"]["particle_filter_rul"]["rul_median_cycles"] < nominal["cells"]["C4"]["particle_filter_rul"]["rul_median_cycles"]
+
+
+def test_pack_and_physics_api_endpoints() -> None:
+    with TestClient(app) as client:
+        r_phys = client.get("/api/battery/B0007/physics")
+        assert r_phys.status_code == 200
+        phys = r_phys.json()
+        assert phys["available"] is True
+        assert "ecm_ekf" in phys
+        assert "hybrid_soh_nn_pct" in phys
+        assert "autoencoder_xai" in phys
+        assert "particle_filter_rul" in phys
+
+        r_nom = client.post("/api/pack/evaluate", json={"fault_type": "nominal", "target_cell": "C4", "n_particles": 600})
+        assert r_nom.status_code == 200
+        nom = r_nom.json()
+        assert nom["pack_cells_count"] == 4
+        assert nom["autoencoder_pack_xai"]["pack_anomalous"] is False
+
+        r_fault = client.post("/api/pack/evaluate", json={"fault_type": "thermal_excursion", "target_cell": "C4", "n_particles": 600})
+        assert r_fault.status_code == 200
+        flt = r_fault.json()
+        assert flt["autoencoder_pack_xai"]["pack_anomalous"] is True
+        assert flt["autoencoder_pack_xai"]["faulty_cell_id"] == "C4"

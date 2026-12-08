@@ -23,3 +23,9 @@ class PredictOperationalRequest(BaseModel):
 class ExplanationRequest(BaseModel):
     category: str = Field(..., min_length=1)
     payload: dict
+
+
+class PackEvaluateRequest(BaseModel):
+    fault_type: str = Field(default="nominal", description="nominal | coulomb_drift | resistance_surge | thermal_excursion | accelerated_fade")
+    target_cell: str = Field(default="C4", description="Target cell ID (C1..C4 or C1..C12) for synthetic fault injection")
+    n_particles: int = Field(default=800, ge=500, le=1000)

@@ -10,6 +10,10 @@ paths:
   processed_dir: "data/processed"
   artifacts_dir: "artifacts"
   models_dir: "artifacts/models"
+  ecm_params_path: "artifacts/models/ecm_params.json"
+  soh_hybrid_nn_path: "artifacts/models/soh_hybrid_nn.pt"
+  autoencoder_path: "artifacts/models/autoencoder_anomaly.pt"
+  particle_filter_path: "artifacts/models/particle_filter_rul.json"
   scalers_dir: "artifacts/scalers"
   encoders_dir: "artifacts/encoders"
   metadata_dir: "artifacts/metadata"
@@ -30,6 +34,9 @@ modeling:
   forecast_horizons_cycles: [5, 10, 20, 30]
   nasa_ts_forecast_horizon_steps: 10
   conformal_alpha: 0.10
+  ekf_coulomb_drift_threshold_pct: 8.0
+  particle_filter_n_particles: 800
+  autoencoder_threshold_percentile: 99.0
 
 maintenance_thresholds:
   soh_monitoring_pct: 85.0

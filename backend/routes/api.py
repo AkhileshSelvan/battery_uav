@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.database import get_db
 from backend.db.models import PredictionHistory
-from backend.schemas.api_schemas import ExplanationRequest, PredictCycleRequest
+from backend.schemas.api_schemas import ExplanationRequest, PackEvaluateRequest, PredictCycleRequest
 from backend.services.nasa_service import NasaBatteryService
 from src.nlp.explanation_engine import generate_explanation
 
@@ -86,6 +86,30 @@ def explanations_generate(req: ExplanationRequest) -> dict[str, Any]:
 @router.get("/models/performance")
 def models_performance() -> dict[str, Any]:
     return service.get_model_performance()
+
+
+@router.get("/battery/{battery_id}/physics")
+def battery_physics(
+    battery_id: str,
+    cycle_idx: int | None = Query(default=None, ge=1),
+    n_particles: int = Query(default=800, ge=500, le=1000),
+) -> dict[str, Any]:
+    try:
+        return service.get_battery_physics(battery_id, cycle_idx=cycle_idx, n_particles=n_particles)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/pack/evaluate")
+def pack_evaluate(req: PackEvaluateRequest) -> dict[str, Any]:
+    try:
+        return service.evaluate_pack_diagnostics(
+            fault_type=req.fault_type,
+            target_cell=req.target_cell,
+            n_particles=req.n_particles,
+        )
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/predictions/history")

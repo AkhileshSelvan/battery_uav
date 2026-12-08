@@ -41,6 +41,23 @@ class NasaBatteryService:
         self._cycles: pd.DataFrame | None = None
         self._ts_feat: pd.DataFrame | None = None
         self._audit: pd.DataFrame | None = None
+        self._hi_df: pd.DataFrame | None = None
+        self._pack_twin: Any = None
+
+    @property
+    def pack_twin(self):
+        if self._pack_twin is None:
+            from src.models.pack_twin import PackDigitalTwin
+
+            self._pack_twin = PackDigitalTwin()
+        return self._pack_twin
+
+    @property
+    def hi_df(self) -> pd.DataFrame:
+        if self._hi_df is None:
+            p = self.proc_dir / "nasa_hybrid_hi_dataset.parquet"
+            self._hi_df = pd.read_parquet(p) if p.exists() else pd.DataFrame()
+        return self._hi_df
 
     @property
     def cycles(self) -> pd.DataFrame:
@@ -618,4 +635,93 @@ class NasaBatteryService:
             "dataset_source": "nasa_pcoe",
             "models": self.registry.status_summary(),
             "comparison_table": comparison,
+        }
+
+    def get_battery_physics(self, battery_id: str, cycle_idx: int | None = None, n_particles: int = 800) -> dict[str, Any]:
+        """Run 2RC-ECM + EKF SoC/SoP + Coulomb drift + Hybrid SoH NN + Autoencoder XAI + Particle Filter RUL."""
+        cycs = self._get_battery_cycles(battery_id)
+        if bool(cycs.iloc[-1].get("is_crashed_cohort", False)):
+            return {
+                "battery_id": battery_id,
+                "available": False,
+                "reason": "Battery belongs to B0049-B0052 software-crash cohort.",
+            }
+
+        clean_cycs = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx")
+        if cycle_idx is not None:
+            clean_cycs = clean_cycs[clean_cycs["cycle_idx"] <= cycle_idx]
+        if clean_cycs.empty:
+            raise KeyError(f"No clean cycles available for {battery_id}.")
+
+        ts_bat = self.ts_feat[self.ts_feat["battery_id"] == battery_id]
+        avail_cyc = sorted(int(c) for c in ts_bat["cycle_idx"].unique())
+        if not avail_cyc:
+            raise KeyError(f"No clean discharge waveform available for {battery_id}.")
+        target_cyc = int(clean_cycs.iloc[-1]["cycle_idx"])
+        if target_cyc not in avail_cyc:
+            target_cyc = max(c for c in avail_cyc if c <= target_cyc) if any(c <= target_cyc for c in avail_cyc) else avail_cyc[-1]
+
+        ts_cyc = ts_bat[ts_bat["cycle_idx"] == target_cyc].sort_values("Time").reset_index(drop=True)
+        hi_sub = (
+            self.hi_df[(self.hi_df["battery_id"] == battery_id) & (self.hi_df["cycle_idx"] <= target_cyc)]
+            if not self.hi_df.empty
+            else pd.DataFrame()
+        )
+        res = self.pack_twin.evaluate_cell_physics(
+            ts_cycle=ts_cyc,
+            cycles_history=clean_cycs,
+            hi_history=hi_sub,
+            n_particles=n_particles,
+            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 3.5)),
+        )
+        return {
+            "battery_id": battery_id,
+            "cycle_idx": target_cyc,
+            "available": True,
+            **res,
+        }
+
+    def evaluate_pack_diagnostics(
+        self,
+        fault_type: str = "nominal",
+        target_cell: str = "C4",
+        n_particles: int = 800,
+    ) -> dict[str, Any]:
+        """Assemble a 4S/12S UAV pack from clean NASA cells and run full pack diagnostics (or synthetic fault)."""
+        pack_source_map = {"C1": "B0005", "C2": "B0006", "C3": "B0007", "C4": "B0018"}
+        ts_map: dict[str, pd.DataFrame] = {}
+        cyc_map: dict[str, pd.DataFrame] = {}
+        for cell_id, bid in pack_source_map.items():
+            cycs = self._get_battery_cycles(bid)
+            clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= 20)].sort_values("cycle_idx")
+            ts_bat = self.ts_feat[(self.ts_feat["battery_id"] == bid) & (self.ts_feat["cycle_idx"] == 10)]
+            if ts_bat.empty:
+                ts_bat = self.ts_feat[self.ts_feat["battery_id"] == bid]
+                first_c = int(ts_bat["cycle_idx"].min())
+                ts_bat = ts_bat[ts_bat["cycle_idx"] == first_c]
+            ts_map[cell_id] = ts_bat.sort_values("Time").reset_index(drop=True)
+            cyc_map[cell_id] = clean_cycs.reset_index(drop=True)
+
+        fault_meta: dict[str, Any] = {"fault_type": "nominal", "target_cell": None}
+        if fault_type != "nominal":
+            from tests.fault_injector import inject_fault_into_pack
+
+            ts_map, cyc_map, fault_meta = inject_fault_into_pack(
+                ts_map,
+                cyc_map,
+                fault_type=fault_type,
+                target_cell=target_cell,
+            )
+
+        out = self.pack_twin.evaluate_pack(
+            cell_timeseries_map=ts_map,
+            cell_cycles_map=cyc_map,
+            n_particles=n_particles,
+            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 3.5)),
+        )
+        return {
+            "dataset_source": "nasa_pcoe",
+            "pack_cell_mapping": pack_source_map,
+            "fault_injection": fault_meta,
+            **out,
         }
