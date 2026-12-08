@@ -28,6 +28,7 @@ frontend/next-env.d.ts
 # Trained benchmark-only chronological binaries & legacy root directories
 # Note: The 9 primary production .joblib models (~28 MB total) in artifacts/models/ ARE tracked for instant demoing!
 /artifacts/models/*_chrono_model.joblib
+/artifacts/scalers/
 /release_bundle/
 *.pkl
 /models/
