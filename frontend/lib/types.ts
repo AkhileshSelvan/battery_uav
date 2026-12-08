@@ -404,6 +404,10 @@ export interface PackEvaluateResponse {
     xai_summary: string;
     per_cell_results: Record<string, AutoencoderResult>;
   };
+  pack_tfet_max_c?: number;
+  pack_bal_stat_mask?: number;
+  pack_fault_reg_flags?: string[];
+  pack_telemetry_frames?: PackTelemetryFrame[];
   cells: Record<
     string,
     {
@@ -413,4 +417,38 @@ export interface PackEvaluateResponse {
       particle_filter_rul: ParticleFilterRulResult;
     }
   >;
+}
+
+export interface PackTelemetryCellFrame {
+  cell_id: string;
+  voltage_v: number;
+  current_a: number;
+  temp_c: number;
+  dT_dt_c_per_min: number;
+  soc_ekf_pct: number;
+  sop_w: number;
+  ae_anomalous: boolean;
+  ae_mse: number;
+  delta_from_mean_mv: number;
+  balancing: boolean;
+  status: "green" | "amber" | "red";
+}
+
+export interface PackTelemetryFrame {
+  frame_idx: number;
+  t_s: number;
+  progress_pct: number;
+  pack_voltage_v: number;
+  pack_current_a: number;
+  pack_soc_pct: number;
+  pack_sop_kw: number;
+  estimated_endurance_min: number;
+  pack_dv_mv: number;
+  pack_dt_c: number;
+  max_dT_dt_c_per_min: number;
+  tfet_c: number;
+  bal_stat_mask: number;
+  fault_reg_flags: string[];
+  status: "green" | "amber" | "red";
+  cells: PackTelemetryCellFrame[];
 }
