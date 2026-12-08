@@ -309,3 +309,108 @@ export interface ModelPerformanceResponse {
     selected: boolean;
   }[];
 }
+
+export interface AutoencoderChannelAttribution {
+  channel: string;
+  reconstruction_mse: number;
+  excess_ratio_vs_healthy: number;
+  share_of_total_error_pct: number;
+}
+
+export interface AutoencoderResult {
+  is_anomalous: boolean;
+  max_window_mse: number;
+  mean_window_mse: number;
+  threshold_mse_p99: number;
+  anomaly_score_ratio: number;
+  top_faulty_channel: string;
+  top_excess_channel?: string;
+  channel_attribution: AutoencoderChannelAttribution[];
+  worst_window_index: number;
+  n_windows_evaluated: number;
+  xai_summary: string;
+}
+
+export interface ParticleFilterRulResult {
+  current_cycle_idx: number;
+  n_particles: number;
+  eol_threshold_pct: number;
+  rul_median_cycles: number;
+  rul_mean_cycles: number;
+  rul_lower_p05_cycles: number;
+  rul_upper_p95_cycles: number;
+  eol_within_50_cycles_prob: number;
+  projected_soh_horizons: {
+    horizon_cycles: number;
+    target_cycle_idx: number;
+    median_soh_pct: number;
+    p05_soh_pct: number;
+    p95_soh_pct: number;
+  }[];
+}
+
+export interface EcmEkfResult {
+  soc_ekf_mid_pct: number;
+  soc_ekf_end_pct: number;
+  soc_coulomb_end_pct: number;
+  coulomb_drift_end_pct: number;
+  max_abs_coulomb_drift_pct: number;
+  coulomb_drift_detected: boolean;
+  mean_abs_innovation_mV: number;
+  sop_discharge_mid_w: number;
+  sop_charge_mid_w: number;
+  sop_max_discharge_a: number;
+  ekf_soc_std_pct: number;
+}
+
+export interface BatteryPhysicsResponse {
+  battery_id: string;
+  cycle_idx?: number;
+  available: boolean;
+  reason?: string;
+  ecm_ekf?: EcmEkfResult;
+  hybrid_soh_nn_pct?: number | null;
+  autoencoder_xai?: AutoencoderResult;
+  particle_filter_rul?: ParticleFilterRulResult;
+}
+
+export interface PackEvaluateResponse {
+  dataset_source: string;
+  pack_cell_mapping: Record<string, string>;
+  pack_cycle_mapping?: Record<string, number>;
+  fault_injection: {
+    fault_type: string;
+    target_cell: string | null;
+    expected_channel_hint?: string | null;
+  };
+  pack_cells_count: number;
+  pack_soc_ekf_pct: number;
+  pack_sop_discharge_kw: number;
+  pack_rul_median_cycles: number;
+  pack_voltage_imbalance_mv: number;
+  pack_thermal_gradient_c: number;
+  pack_alerts: { severity: string; code: string; detail: string }[];
+  weakest_rul_cell: string;
+  weakest_sop_cell: string;
+  max_coulomb_drift_pct: number;
+  coulomb_drift_cells: string[];
+  autoencoder_pack_xai: {
+    pack_anomalous: boolean;
+    anomalous_cells: string[];
+    faulty_cell_id: string;
+    faulty_sensor_channel: string;
+    highest_cell_mse: number;
+    threshold_mse_p99: number;
+    xai_summary: string;
+    per_cell_results: Record<string, AutoencoderResult>;
+  };
+  cells: Record<
+    string,
+    {
+      ecm_ekf: EcmEkfResult;
+      hybrid_soh_nn_pct: number | null;
+      autoencoder_xai: AutoencoderResult;
+      particle_filter_rul: ParticleFilterRulResult;
+    }
+  >;
+}

@@ -686,21 +686,48 @@ class NasaBatteryService:
         fault_type: str = "nominal",
         target_cell: str = "C4",
         n_particles: int = 800,
+        battery_id: str | None = None,
+        cycle_idx: int | None = None,
     ) -> dict[str, Any]:
-        """Assemble a 4S/12S UAV pack from clean NASA cells and run full pack diagnostics (or synthetic fault)."""
-        pack_source_map = {"C1": "B0005", "C2": "B0006", "C3": "B0007", "C4": "B0018"}
+        """Assemble a 4S UAV pack anchored on peer NASA cells (C1-C3) + active selected battery/cycle (C4)."""
+        peers = [b for b in ("B0005", "B0006", "B0007", "B0018") if b != battery_id][:3]
+        c4_bid = battery_id if battery_id else "B0018"
+        c4_cycs = self._get_battery_cycles(c4_bid)
+        if bool(c4_cycs.iloc[-1].get("is_crashed_cohort", False)) or self.ts_feat[self.ts_feat["battery_id"] == c4_bid].empty:
+            c4_bid = "B0018"
+
+        pack_source_map = {"C1": peers[0], "C2": peers[1], "C3": peers[2], "C4": c4_bid}
+        pack_cycle_map: dict[str, int] = {}
         ts_map: dict[str, pd.DataFrame] = {}
         cyc_map: dict[str, pd.DataFrame] = {}
+
         for cell_id, bid in pack_source_map.items():
             cycs = self._get_battery_cycles(bid)
-            clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= 20)].sort_values("cycle_idx")
-            ts_bat = self.ts_feat[(self.ts_feat["battery_id"] == bid) & (self.ts_feat["cycle_idx"] == 10)]
-            if ts_bat.empty:
-                ts_bat = self.ts_feat[self.ts_feat["battery_id"] == bid]
-                first_c = int(ts_bat["cycle_idx"].min())
-                ts_bat = ts_bat[ts_bat["cycle_idx"] == first_c]
+            ts_all_bat = self.ts_feat[self.ts_feat["battery_id"] == bid]
+            avail_ts_cycles = sorted(int(c) for c in ts_all_bat["cycle_idx"].unique())
+
+            if cell_id == "C4" and cycle_idx is not None:
+                clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= cycle_idx)].sort_values("cycle_idx")
+                if clean_cycs.empty:
+                    clean_cycs = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx").head(1)
+                target_cyc = int(clean_cycs.iloc[-1]["cycle_idx"])
+            elif cell_id == "C4":
+                clean_cycs = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx")
+                target_cyc = int(clean_cycs.iloc[-1]["cycle_idx"]) if battery_id else min(10, int(clean_cycs.iloc[-1]["cycle_idx"]))
+                if battery_id is None:
+                    clean_cycs = clean_cycs[clean_cycs["cycle_idx"] <= 20]
+            else:
+                clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= 20)].sort_values("cycle_idx")
+                target_cyc = 10
+
+            if avail_ts_cycles and target_cyc not in avail_ts_cycles:
+                le = [c for c in avail_ts_cycles if c <= target_cyc]
+                target_cyc = le[-1] if le else avail_ts_cycles[0]
+
+            ts_bat = ts_all_bat[ts_all_bat["cycle_idx"] == target_cyc]
             ts_map[cell_id] = ts_bat.sort_values("Time").reset_index(drop=True)
             cyc_map[cell_id] = clean_cycs.reset_index(drop=True)
+            pack_cycle_map[cell_id] = int(target_cyc)
 
         fault_meta: dict[str, Any] = {"fault_type": "nominal", "target_cell": None}
         if fault_type != "nominal":
@@ -717,11 +744,12 @@ class NasaBatteryService:
             cell_timeseries_map=ts_map,
             cell_cycles_map=cyc_map,
             n_particles=n_particles,
-            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 3.5)),
+            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 8.0)),
         )
         return {
             "dataset_source": "nasa_pcoe",
             "pack_cell_mapping": pack_source_map,
+            "pack_cycle_mapping": pack_cycle_map,
             "fault_injection": fault_meta,
             **out,
         }

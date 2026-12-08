@@ -186,6 +186,7 @@ def test_fault_injector_all_4_synthetic_faults() -> None:
     assert res_f2["autoencoder_pack_xai"]["faulty_cell_id"] == "C4"
     assert res_f2["autoencoder_pack_xai"]["faulty_sensor_channel"] in {"voltage_V", "dv_dt_V_per_s"}
     assert res_f2["cells"]["C4"]["ecm_ekf"]["mean_abs_innovation_mV"] > nominal["cells"]["C4"]["ecm_ekf"]["mean_abs_innovation_mV"]
+    assert res_f2["pack_voltage_imbalance_mv"] >= 200.0
 
     # Fault 3: Thermal excursion
     ts_f3, cyc_f3, _ = inject_fault_into_pack(ts_map, cyc_map, "thermal_excursion", target_cell="C4")
@@ -193,6 +194,7 @@ def test_fault_injector_all_4_synthetic_faults() -> None:
     assert res_f3["autoencoder_pack_xai"]["pack_anomalous"] is True
     assert res_f3["autoencoder_pack_xai"]["faulty_cell_id"] == "C4"
     assert res_f3["autoencoder_pack_xai"]["faulty_sensor_channel"] in {"temp_above_ambient_degC", "temp_degC", "dT_dt_degC_per_s"}
+    assert res_f3["pack_thermal_gradient_c"] >= 12.0
 
     # Fault 4: Accelerated capacity fade
     ts_f4, cyc_f4, _ = inject_fault_into_pack(ts_map, cyc_map, "accelerated_fade", target_cell="C4")

@@ -107,6 +107,8 @@ def pack_evaluate(req: PackEvaluateRequest) -> dict[str, Any]:
             fault_type=req.fault_type,
             target_cell=req.target_cell,
             n_particles=req.n_particles,
+            battery_id=req.battery_id,
+            cycle_idx=req.cycle_idx,
         )
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

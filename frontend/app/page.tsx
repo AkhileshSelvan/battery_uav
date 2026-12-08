@@ -7,6 +7,7 @@ import {
   getBatteries,
   getBatteryHistory,
   getBatteryOverview,
+  getBatteryPhysics,
   getHealth,
   getModelPerformance,
   predictBattery,
@@ -15,9 +16,11 @@ import type {
   BatteryHistoryResponse,
   BatteryListItem,
   BatteryOverviewResponse,
+  BatteryPhysicsResponse,
   ModelPerformanceResponse,
   PredictionResponse,
 } from "@/lib/types";
+import { AutoencoderXaiAndPackPanel } from "@/components/AutoencoderXaiAndPackPanel";
 import { BatteryComparison } from "@/components/BatteryComparison";
 import { BatteryOverview } from "@/components/BatteryOverview";
 import { CellHealthGrid } from "@/components/CellHealthGrid";
@@ -33,6 +36,7 @@ import { MissionReadiness } from "@/components/MissionReadiness";
 import { ModelPerformance } from "@/components/ModelPerformance";
 import { NlpIntelligence } from "@/components/NlpIntelligence";
 import { OperationalForecasts } from "@/components/OperationalForecasts";
+import { PhysicsAndPrognosticsPanel } from "@/components/PhysicsAndPrognosticsPanel";
 
 const RETRY_MS = 3000;
 
@@ -49,6 +53,7 @@ export default function Page() {
   const [overview, setOverview] = useState<BatteryOverviewResponse | null>(null);
   const [history, setHistory] = useState<BatteryHistoryResponse | null>(null);
   const [pred, setPred] = useState<PredictionResponse | null>(null);
+  const [physics, setPhysics] = useState<BatteryPhysicsResponse | null>(null);
   const [perf, setPerf] = useState<ModelPerformanceResponse | null>(null);
 
   const [error, setError] = useState<string | null>(null);
@@ -85,11 +90,13 @@ export default function Page() {
       getBatteryOverview(selectedId, cycleIdx, ctrl.signal),
       getBatteryHistory(selectedId, cycleIdx, ctrl.signal),
       predictBattery({ battery_id: selectedId, horizon_cycles: horizonCycles, cycle_idx: cycleIdx }, ctrl.signal),
+      getBatteryPhysics(selectedId, cycleIdx, ctrl.signal).catch(() => null),
     ])
-      .then(([ov, hi, pr]) => {
+      .then(([ov, hi, pr, ph]) => {
         setOverview(ov);
         setHistory(hi);
         setPred(pr);
+        setPhysics(ph);
         setOnline(true);
         setError(null);
       })
@@ -221,8 +228,14 @@ export default function Page() {
               }}
             />
             <HealthForecastGrid pred={pred} />
+            <PhysicsAndPrognosticsPanel physics={physics} />
             <OperationalForecasts pred={pred} />
             <DegradationCharts history={history} selectedCycle={overview?.selected_cycle_idx ?? cycleIdx ?? null} />
+            <AutoencoderXaiAndPackPanel
+              physics={physics}
+              batteryId={selectedId}
+              cycleIdx={overview?.selected_cycle_idx ?? cycleIdx}
+            />
             <DiagnosticsPanel pred={pred} />
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               <MaintenancePanel pred={pred} />

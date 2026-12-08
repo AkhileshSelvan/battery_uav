@@ -2,7 +2,9 @@ import type {
   BatteryHistoryResponse,
   BatteryListItem,
   BatteryOverviewResponse,
+  BatteryPhysicsResponse,
   ModelPerformanceResponse,
+  PackEvaluateResponse,
   PredictionResponse,
 } from "./types";
 
@@ -51,3 +53,19 @@ export const predictBattery = (
 
 export const getModelPerformance = (signal?: AbortSignal) =>
   request<ModelPerformanceResponse>("/api/models/performance", { signal });
+
+export const getBatteryPhysics = (batteryId: string, cycleIdx?: number, signal?: AbortSignal) => {
+  const qs = cycleIdx ? `?cycle_idx=${cycleIdx}` : "";
+  return request<BatteryPhysicsResponse>(`/api/battery/${encodeURIComponent(batteryId)}/physics${qs}`, { signal });
+};
+
+export const evaluatePack = (
+  body: { fault_type: string; target_cell: string; n_particles?: number; battery_id?: string; cycle_idx?: number },
+  signal?: AbortSignal,
+) =>
+  request<PackEvaluateResponse>("/api/pack/evaluate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });

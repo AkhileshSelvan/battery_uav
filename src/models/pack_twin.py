@@ -155,11 +155,42 @@ class PackDigitalTwin:
         # Series pack SoP = N_series * weakest cell SoP
         pack_sop_kw = round((min(sops_w) * n_series) / 1000.0, 3)
 
+        # Pack-level voltage imbalance (dV) & thermal gradient (dT) Amber/Red rules (Section 5)
+        mid_voltages = [
+            float(df.sort_values("Time")["Voltage_measured"].iloc[len(df) // 2])
+            for df in cell_timeseries_map.values()
+        ]
+        max_temps = [
+            float(df["Temperature_measured"].max())
+            for df in cell_timeseries_map.values()
+        ]
+        pack_dv_mv = round((max(mid_voltages) - min(mid_voltages)) * 1000.0, 1) if mid_voltages else 0.0
+        pack_dt_c = round(max(max_temps) - min(max_temps), 2) if max_temps else 0.0
+
+        pack_alerts: list[dict[str, str]] = []
+        if pack_dv_mv >= 200.0:
+            pack_alerts.append({"severity": "critical", "code": "PACK_IMBALANCE_RED", "detail": f"Pack voltage imbalance ΔV = {pack_dv_mv:.1f} mV (>= 200 mV critical threshold)."})
+        elif pack_dv_mv >= 120.0:
+            pack_alerts.append({"severity": "warning", "code": "PACK_IMBALANCE_AMBER", "detail": f"Pack voltage imbalance ΔV = {pack_dv_mv:.1f} mV (>= 120 mV load warning threshold)."})
+
+        if pack_dt_c >= 12.0:
+            pack_alerts.append({"severity": "critical", "code": "PACK_THERMAL_GRADIENT_RED", "detail": f"Pack thermal gradient ΔT = {pack_dt_c:.1f} °C (>= 12 °C critical threshold)."})
+        elif pack_dt_c >= 5.0:
+            pack_alerts.append({"severity": "warning", "code": "PACK_THERMAL_GRADIENT_AMBER", "detail": f"Pack thermal gradient ΔT = {pack_dt_c:.1f} °C (>= 5 °C warning threshold)."})
+
+        if drift_cells:
+            pack_alerts.append({"severity": "critical", "code": "COULOMB_DRIFT_FAULT", "detail": f"EKF vs Coulomb counting divergence detected on cell(s): {', '.join(drift_cells)}."})
+        if ae_pack["pack_anomalous"]:
+            pack_alerts.append({"severity": "critical", "code": "AUTOENCODER_XAI_ANOMALY", "detail": ae_pack["xai_summary"]})
+
         return {
             "pack_cells_count": n_series,
             "pack_soc_ekf_pct": round(float(min(mid_socs)), 2),
             "pack_sop_discharge_kw": pack_sop_kw,
             "pack_rul_median_cycles": round(float(min(ruls)), 2),
+            "pack_voltage_imbalance_mv": pack_dv_mv,
+            "pack_thermal_gradient_c": pack_dt_c,
+            "pack_alerts": pack_alerts,
             "weakest_rul_cell": weakest_rul_cell,
             "weakest_sop_cell": weakest_sop_cell,
             "max_coulomb_drift_pct": round(float(max(drifts)), 3),
