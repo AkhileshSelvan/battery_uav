@@ -24,6 +24,7 @@ frontend/next-env.d.ts
 /data/raw/
 /data/interim/
 /data/processed/*.parquet
+!/data/processed/nasa_hybrid_hi_dataset.parquet
 
 # Trained benchmark-only chronological binaries & legacy root directories
 # Note: The 9 primary production .joblib models (~28 MB total) in artifacts/models/ ARE tracked for instant demoing!
