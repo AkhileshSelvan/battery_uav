@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertOctagon, CheckCircle2, ShieldAlert } from "lucide-react";
 import { evaluatePack } from "@/lib/api";
+import { humanizeDiagnosticCode, humanizeFeature, humanizeXaiSummary } from "@/lib/labels";
 import type { BatteryPhysicsResponse, PackEvaluateResponse } from "@/lib/types";
 import { cx, fmt } from "@/lib/ui";
 import { Badge, Card, CardHeader, Meter } from "./primitives";
@@ -96,7 +97,7 @@ export function AutoencoderXaiAndPackPanel({
                   </span>
                 </div>
                 <Meter value={msePctOfThreshold} tone={ae.is_anomalous ? "coral" : "sage"} tick={tickPct} />
-                <p className="mt-2 text-xs text-ink-2">{ae.xai_summary}</p>
+                <p className="mt-2 text-xs text-ink-2">{humanizeXaiSummary(ae.xai_summary)}</p>
               </div>
 
               <div className="space-y-2">
@@ -105,9 +106,9 @@ export function AutoencoderXaiAndPackPanel({
                   const w = Math.min(100, (ch.reconstruction_mse / maxChanMse) * 100);
                   const isTop = idx === 0 && ae.is_anomalous;
                   return (
-                    <div key={ch.channel} className="grid grid-cols-[165px_1fr_92px] items-center gap-2 text-xs">
+                    <div key={ch.channel} className="grid grid-cols-[175px_1fr_92px] items-center gap-2 text-xs">
                       <span className={cx("truncate", isTop ? "font-semibold text-coral-fg" : "text-ink-2")}>
-                        {CHANNEL_LABELS[ch.channel] ?? ch.channel}
+                        {CHANNEL_LABELS[ch.channel] ?? humanizeFeature(ch.channel)}
                       </span>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-canvas">
                         <div
@@ -219,7 +220,7 @@ export function AutoencoderXaiAndPackPanel({
                   <div className="eyebrow !text-[10px]">AE Fault Localization</div>
                   <div className="num mt-0.5 truncate text-sm font-semibold text-ink">
                     {pack.autoencoder_pack_xai.pack_anomalous
-                      ? `${pack.autoencoder_pack_xai.faulty_cell_id} · ${pack.autoencoder_pack_xai.faulty_sensor_channel}`
+                      ? `${pack.autoencoder_pack_xai.faulty_cell_id} · ${humanizeFeature(pack.autoencoder_pack_xai.faulty_sensor_channel)}`
                       : "None"}
                   </div>
                 </div>
@@ -248,7 +249,7 @@ export function AutoencoderXaiAndPackPanel({
                         <ShieldAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                       )}
                       <div>
-                        <span className="font-semibold">{al.code}:</span> {al.detail}
+                        <span className="font-semibold">{humanizeDiagnosticCode(al.code)}:</span> {humanizeXaiSummary(al.detail)}
                       </div>
                     </div>
                   ))}

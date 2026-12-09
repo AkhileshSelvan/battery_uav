@@ -28,6 +28,11 @@ import {
   YAxis,
 } from "recharts";
 import { evaluatePack } from "@/lib/api";
+import {
+  humanizeDiagnosticCode,
+  humanizeFaultScenario,
+  humanizeXaiSummary,
+} from "@/lib/labels";
 import type {
   BatteryListItem,
   PackEvaluateResponse,
@@ -100,7 +105,10 @@ function buildFaultEntries(
   mode: "live" | "replay",
 ): FaultLogEntry[] {
   const frames = res.pack_telemetry_frames ?? [];
-  const scenario = faultType === "nominal" ? "nominal" : `${faultType} (${targetCell})`;
+  const scenario =
+    faultType === "nominal"
+      ? "Nominal Baseline"
+      : `${humanizeFaultScenario(faultType)} (${targetCell})`;
   const anchor = `${res.pack_cell_mapping.C4} #${res.pack_cycle_mapping?.C4 ?? "?"}`;
   const timestamp = new Date().toLocaleTimeString();
 
@@ -197,7 +205,7 @@ function VoltageTooltip({
         <div>Δ vs Mean: {c.delta_from_mean_mv >= 0 ? "+" : ""}{fmt(c.delta_from_mean_mv, 1)} mV</div>
         <div>EKF SoC: {fmt(c.soc_ekf_pct, 1)}%</div>
         <div>Cell Temp: {fmt(c.temp_c, 1)} °C</div>
-        <div>BAL_STAT: {c.balancing ? "ACTIVE BLEED" : "IDLE"}</div>
+        <div>Cell Balancing: {c.balancing ? "Active Bleed" : "Idle"}</div>
       </div>
     </div>
   );
@@ -407,15 +415,15 @@ export function PackMatrixView({
 
           <div className="flex flex-wrap items-center gap-1.5">
             {overallStatus === "unknown" ? (
-              <Badge tone="neutral">FAULT_REG · —</Badge>
+              <Badge tone="neutral">Protection Flags · —</Badge>
             ) : currentFrame && currentFrame.fault_reg_flags.length > 0 ? (
               currentFrame.fault_reg_flags.map((fl) => (
                 <Badge key={fl} tone={fl.endsWith("_AMBER") ? "amber" : "coral"}>
-                  {fl}
+                  {humanizeDiagnosticCode(fl)}
                 </Badge>
               ))
             ) : (
-              <Badge tone="sage">FAULT_REG · 0x00</Badge>
+              <Badge tone="sage">Protection Flags · Clear</Badge>
             )}
           </div>
         </div>
@@ -626,7 +634,7 @@ export function PackMatrixView({
           {/* Left: Vc1..Vc4 Bar Chart + Amber/Red Thresholds + BAL_STAT Matrix */}
           <Card className="flex flex-col">
             <CardHeader
-              title="Cell-Level Voltage Matrix (Vc1–Vc4) & BAL_STAT"
+              title="Cell-Level Voltage & Balancing Matrix (Vc1–Vc4)"
               sub="Amber: ≤ 3.10 V / ≥ 4.18 V · Red: ≤ 2.85 V / ≥ 4.22 V · Imbalance ΔV Amber ≥ 120 mV, Red ≥ 200 mV"
               right={
                 <Badge
@@ -664,12 +672,12 @@ export function PackMatrixView({
                 </ResponsiveContainer>
               </div>
 
-              {/* BAL_STAT Active Balancing Indicators */}
+              {/* Active Cell Balancing Indicators */}
               <div className="rounded-[8px] border border-line bg-canvas/60 p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="eyebrow !text-[10px]">BAL_STAT Active Cell Balancing Matrix</span>
+                  <span className="eyebrow !text-[10px]">Active Cell Balancing Matrix</span>
                   <span className="num rounded bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-ink border border-line">
-                    BAL_STAT = {formatBitmask(currentFrame.bal_stat_mask, currentFrame.cells.length)}
+                    Balancing Bitmask: {formatBitmask(currentFrame.bal_stat_mask, currentFrame.cells.length)}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -815,7 +823,7 @@ export function PackMatrixView({
                     </span>
                   </div>
                   <Meter value={aeRatioPct} tone={aePack.pack_anomalous ? "coral" : "sage"} tick={(1 / 1.5) * 100} />
-                  <p className="mt-2 text-xs text-ink-2">{aePack.xai_summary}</p>
+                  <p className="mt-2 text-xs text-ink-2">{humanizeXaiSummary(aePack.xai_summary)}</p>
                 </div>
               ) : null}
 
@@ -842,7 +850,7 @@ export function PackMatrixView({
                         <ShieldAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                       )}
                       <div>
-                        <span className="font-semibold">{al.code}:</span> {al.detail}
+                        <span className="font-semibold">{humanizeDiagnosticCode(al.code)}:</span> {humanizeXaiSummary(al.detail)}
                       </div>
                     </div>
                   ))}
@@ -912,10 +920,10 @@ export function PackMatrixView({
                         <td className="whitespace-nowrap py-1.5 pr-2 font-medium text-ink">{row.fault_scenario}</td>
                         <td className="whitespace-nowrap py-1.5 pr-2">
                           <Badge tone={statusToTone(row.severity === "critical" ? "red" : "amber")} className="!px-1.5 !py-0 !text-[10px]">
-                            {row.code}
+                            {humanizeDiagnosticCode(row.code)}
                           </Badge>
                         </td>
-                        <td className="py-1.5 text-ink-2">{row.detail}</td>
+                        <td className="py-1.5 text-ink-2">{humanizeXaiSummary(row.detail)}</td>
                       </tr>
                     ))}
                   </tbody>

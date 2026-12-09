@@ -64,6 +64,11 @@ export const FEATURE_DISPLAY_NAMES: Record<string, string> = {
   dI_dt_A_per_s: "Current Change Rate (A/s)",
   dT_dt_degC_per_s: "Self-Heating Rate (°C/s)",
   dP_dt_W_per_s: "Power Change Rate (W/s)",
+  voltage_V: "Terminal Voltage (V)",
+  current_A: "Load Current (A)",
+  temp_degC: "Cell Temperature (°C)",
+  temp_above_ambient_degC: "Temperature Above Ambient (°C)",
+  dv_dt_V_per_s: "Voltage Slope (V/s)",
 };
 
 export function humanizeFeature(name: string | null | undefined): string {
@@ -90,10 +95,61 @@ const DIAGNOSTIC_LABELS: Record<string, string> = {
   ENG_END_OF_LIFE: "End-of-Life Reached",
   MON_APPROACHING_EOL: "Approaching End-of-Life",
   STAT_ANOMALY: "Unusual Operating Pattern",
+  CUV_AMBER: "Low Cell Voltage Warning",
+  CUV_RED: "Critical Cell Undervoltage",
+  COV_AMBER: "High Cell Voltage Warning",
+  COV_RED: "Critical Cell Overvoltage",
+  DV_AMBER: "Voltage Imbalance Warning",
+  DV_RED: "Critical Voltage Imbalance",
+  OTD_AMBER: "Elevated Cell Temperature",
+  OTD_RED: "Critical Overtemperature",
+  DT_AMBER: "Thermal Spread Warning",
+  DT_RED: "Critical Thermal Spread",
+  TFET_AMBER: "Elevated MOSFET Temperature",
+  TFET_RED: "MOSFET Thermal Overload",
+  COULOMB_DRIFT: "Coulomb Counter Drift",
+  AE_ANOMALY: "Sensor Pattern Anomaly",
+  RUL_LOW: "Low Remaining Life",
+  PACK_IMBALANCE_AMBER: "Pack Voltage Imbalance Warning",
+  PACK_IMBALANCE_RED: "Critical Pack Voltage Imbalance",
+  PACK_THERMAL_GRADIENT_AMBER: "Pack Thermal Spread Warning",
+  PACK_THERMAL_GRADIENT_RED: "Critical Pack Thermal Spread",
+  COULOMB_DRIFT_FAULT: "Coulomb Counting Drift Fault",
+  AUTOENCODER_XAI_ANOMALY: "Autoencoder Sensor Anomaly",
+  PACK_RUL_CRITICAL: "Critical Low Remaining Life",
+  PACK_RUL_AMBER: "Low Remaining Life Warning",
+};
+
+const FAULT_SCENARIO_LABELS: Record<string, string> = {
+  nominal: "Nominal",
+  coulomb_drift: "Coulomb Drift",
+  resistance_surge: "Resistance Surge",
+  thermal_excursion: "Thermal Excursion",
+  accelerated_fade: "Accelerated Fade",
 };
 
 export function humanizeDiagnosticCode(code: string): string {
-  return DIAGNOSTIC_LABELS[code] || code.replace(/^(DQ_|ENG_|MON_)/, "").replace(/_/g, " ");
+  return DIAGNOSTIC_LABELS[code] || code.replace(/^(DQ_|ENG_|MON_|PACK_)/, "").replace(/_/g, " ");
+}
+
+export function humanizeFaultScenario(scenario: string): string {
+  return FAULT_SCENARIO_LABELS[scenario] || humanizeFeature(scenario);
+}
+
+export function humanizeXaiSummary(summary: string | null | undefined): string {
+  if (!summary) return "";
+  let out = summary;
+  for (const ch of [
+    "temp_above_ambient_degC",
+    "dT_dt_degC_per_s",
+    "dv_dt_V_per_s",
+    "voltage_V",
+    "current_A",
+    "temp_degC",
+  ]) {
+    out = out.replaceAll(`'${ch}'`, `'${FEATURE_DISPLAY_NAMES[ch] ?? ch}'`).replaceAll(ch, FEATURE_DISPLAY_NAMES[ch] ?? ch);
+  }
+  return out;
 }
 
 export function humanizePartition(split: string): string {
