@@ -253,7 +253,12 @@ export default function Page() {
               setSelectedId(id);
               setCycleIdx(undefined);
             }}
-            cycleIdx={overview?.selected_cycle_idx ?? cycleIdx}
+            cycleIdx={cycleIdx ?? overview?.selected_cycle_idx}
+            maxCycle={maxCycle}
+            onCycleIdx={(c) => {
+              setPlaying(false);
+              setCycleIdx(c);
+            }}
           />
         ) : view === "compare" ? (
           <BatteryComparison

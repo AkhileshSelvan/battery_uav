@@ -216,12 +216,18 @@ export function PackMatrixView({
   selectedId,
   onSelectId,
   cycleIdx,
+  maxCycle = 100,
+  onCycleIdx,
 }: {
   batteries: BatteryListItem[];
   selectedId: string;
   onSelectId: (id: string) => void;
   cycleIdx?: number;
+  maxCycle?: number;
+  onCycleIdx?: (c: number) => void;
 }) {
+  const safeMaxCycle = Math.max(1, maxCycle);
+  const activeCycle = Math.min(safeMaxCycle, Math.max(1, cycleIdx ?? safeMaxCycle));
   const [faultType, setFaultType] = useState<string>("nominal");
   const [targetCell, setTargetCell] = useState<string>("C4");
   const [daqMode, setDaqMode] = useState<"replay" | "live">("replay");
@@ -496,7 +502,7 @@ export function PackMatrixView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <label className="flex items-center gap-1.5 text-ink-mute">
                 C4 Anchor Cell
                 <select
@@ -511,6 +517,26 @@ export function PackMatrixView({
                   ))}
                 </select>
               </label>
+
+              {onCycleIdx ? (
+                <label className="flex items-center gap-1.5 text-ink-mute">
+                  Aging Cycle
+                  <input
+                    type="range"
+                    min={1}
+                    max={safeMaxCycle}
+                    step={1}
+                    value={activeCycle}
+                    onChange={(e) => onCycleIdx(Number(e.target.value))}
+                    aria-label="Aging cycle index"
+                    className="w-24 accent-ink"
+                  />
+                  <span className="num font-semibold text-ink">
+                    #{activeCycle}
+                    <span className="font-normal text-ink-mute"> / {safeMaxCycle}</span>
+                  </span>
+                </label>
+              ) : null}
 
               <label className="flex items-center gap-1.5 text-ink-mute">
                 Fault Target

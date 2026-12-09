@@ -1,43 +1,58 @@
-# Battery Intelligence Platform (NASA Li-Ion Cell Prognostics)
+# UAV Li-Ion Battery IVHM & Predictive Intelligence Platform
 
-An end-to-end **predictive battery health, remaining useful life (RUL), operational forecasting, anomaly screening, and plain-English diagnostics** web application built exclusively on the **NASA Ames PCoE Li-ion Battery Aging Dataset** (`34` 18650 cells: `B0005`–`B0056`).
+An end-to-end **physics-informed battery health, state estimation (SoC/SoP/SoH), Bayesian RUL prognostics, unsupervised Autoencoder XAI, and 4S pack-level Integrated Vehicle Health Management (IVHM)** web application built on the **NASA Ames PCoE Li-ion Battery Aging Dataset** (`34` 18650 cells: `B0005`–`B0056`).
 
-> **Single-Source-of-Truth Dataset:** This platform runs exclusively on verified NASA PCoE cell measurements (`7,565` experimental runs, `2,714` valid discharges, `759,023` time-series samples). Legacy mixed-dataset experiments are archived in `archive/` and excluded from production training, inference, APIs, and UI ([`reports/dataset_comparison.md`](reports/dataset_comparison.md)).
+> **Single-Source-of-Truth Dataset:** Production training, inference, APIs, and dashboard views run on verified NASA PCoE cell measurements (`7,565` experimental runs, `2,714` valid discharges, `759,023` time-series samples). Legacy mixed-dataset experiments are archived in `archive/` ([`reports/dataset_comparison.md`](reports/dataset_comparison.md)).
 
 ---
 
-## 1. What the Dashboard Does (Plain-English Overview)
+## 1. Platform Capabilities & Dashboard Views
 
+### View 1 · Live Analytics & Forecast
 1. **Cell Health & Telemetry Summary (`Recorded` vs. `Derived`):**
-   - Clearly separates **Recorded** sensor values (`Usable Capacity Ah`, `Terminal Voltage V`, `Load Current A`, `Surface Temperature °C`, `Internal Resistance Re / Rct mΩ`) from **Derived** engineering metrics (`Battery Health % vs. Initial`, `Battery Health % vs. Rated 2.0 Ah`, `Instantaneous Power P = V × I`, `Energy ∫P dt`, and `Charge / Energy Efficiency %`).
+   - Clearly separates **Recorded** sensor measurements (`Usable Capacity Ah`, `Terminal Voltage V`, `Load Current A`, `Surface Temperature °C`, `Internal Resistance Re / Rct mΩ`) from **Derived** engineering metrics (`Battery Health % vs. Initial`, `Battery Health % vs. Rated 2.0 Ah`, `Instantaneous Power P = V × I`, `Energy ∫P dt`, and `Charge / Energy Efficiency %`).
 2. **34-Cell Health Matrix (Safety Tiers):**
-   - **Safe (Green):** `Health ≥ 85%` and clean sensor records.
+   - **Safe (Green):** `Health ≥ 85%` with clean sensor logs.
    - **Medium (Amber):** `75% ≤ Health < 85%` (approaching the `80%` End-of-Life threshold).
-   - **Unsafe (Red):** `Health < 75%` or quarantined due to corrupted source logs.
-3. **Predictive Forecasts & 90% Expected Ranges:**
-   - Forecasts **Future Battery Health (%)**, **Future Usable Capacity (Ah)** across `+5` to `+30` cycles, **Remaining Useful Life (Cycles to 80% EoL)**, and **+10-step operational profiles** (`~93–203 s` ahead depending on cell sampling rate: `Voltage`, `Current`, `Power`, `Remaining Cycle Energy`, and `Temperature`) with calibrated **90% prediction intervals** and plain-English **Key Forecast Drivers**.
-4. **Mission / Load Eligibility (`READY` · `REVIEW REQUIRED` · `NO-GO`):**
-   - Checks whether the selected cell meets real energy, power, temperature, and health requirements across three load profiles (`Light Duty 1 A`, `Standard Duty 2 A`, `Heavy Load 4 A`), displaying the **Safe Energy Reserve Margin (`25% READY` threshold)**, **Estimated Runtime (`min`)**, and **Limiting Factor**.
-5. **Interactive Cycle Replay, Fleet Comparison & Printable Report:**
-   - **Aging Cycle Replay (`Play / Pause`, `1× / 5×`):** Steps smoothly through real historical cycles with a synchronized vertical cursor moving across degradation curves.
-   - **Fleet Comparison Tab:** Visualizes thermal impact (`4 °C` vs. `22–24 °C` vs. `43–44 °C`), **Health vs. Internal Resistance** correlation, and a filterable 34-cell directory.
-   - **Print Report:** Generates an A4 Executive Inspection Dossier (`Print / Save PDF`).
+   - **Unsafe (Red):** `Health < 75%` or quarantined due to NASA lab testbed crash logs (`B0049`–`B0052`).
+3. **ML Forecasts & 90% Conformal Prediction Intervals:**
+   - Forecasts **Future Battery Health (%)**, **Future Usable Capacity (Ah)** across `+5` to `+30` cycles, **Remaining Useful Life (Cycles to 80% EoL)**, and **+10-step operational profiles** (`Voltage`, `Current`, `Power`, `Remaining Cycle Energy`, and `Temperature`) with plain-English **Key Forecast Drivers** (SHAP).
+4. **Physics-Informed Estimators & Bayesian Prognostics (`PhysicsAndPrognosticsPanel`):**
+   - **2RC Equivalent Circuit Model (`src/physics/ecm_calibration.py`):** Non-linear least squares calibration (`scipy.optimize.least_squares`) fitting OCV(SoC) and `(R0, R1, C1, R2, C2)` across temperature bins (`4 °C`, `24 °C`, `43 °C`) exported to `artifacts/models/ecm_params.json`.
+   - **EKF SoC / 10s SoP + Coulomb Drift Cross-Check (`src/physics/ekf_estimator.py`):** Extended Kalman Filter state-of-charge estimation cross-checked against open-loop Coulomb counting (`≥ 12%` divergence triggers a drift fault), plus 10-second discharge/charge State of Power (SoP).
+   - **Hybrid Physics-NN SoH (`src/models/soh_hybrid_nn.py`):** PyTorch MLP trained with Leave-One-Cell-Out cross-validation on derived cycle health indicators (`Rdc = ΔV/ΔI`, CC charge duration, voltage drop slope, temperature rise) and exported to `artifacts/models/soh_hybrid_nn.pt`.
+   - **Unsupervised Autoencoder XAI (`src/models/autoencoder_anomaly.py`):** Trained strictly on healthy early-life windows with a `99th percentile` reconstruction MSE threshold (`artifacts/models/autoencoder_anomaly.pt`). At runtime, ranks channel reconstruction errors (`Terminal Voltage`, `Load Current`, `Cell Temperature`, `Temperature Above Ambient`, `Voltage Slope`, `Self-Heating Rate`) to localize the faulty cell and sensor channel.
+   - **Particle Filter RUL (`src/models/particle_filter_rul.py`):** `500–1,000` sequential Monte Carlo particles updating per cycle over exponential/power-law capacity-fade and resistance-growth priors (`artifacts/models/particle_filter_rul.json`) to project median & `p10–p90` cycles to `80%` EoL.
+5. **Mission / Load Eligibility & Printable Dossier:**
+   - Evaluates `Light Duty (1 A)`, `Standard Duty (2 A)`, and `Heavy Load (4 A)` eligibility (`READY` · `REVIEW REQUIRED` · `NO-GO`) with safe energy reserve margin, runtime estimate, and A4 PDF report export (`Print / Save PDF`).
+
+### View 2 · Pack Matrix & Thermal (`PackMatrixView`)
+Assembles a regime-matched **4S UAV pack (`C1–C4`)** anchored on the selected cell/cycle (`C4`) paired with clean peer cells (`C1–C3`) via `/api/pack/evaluate`:
+- **Weakest-Link Go / Advisory / No-Go Banner:** Top-level **`GO · PACK NOMINAL`**, **`ADVISORY · DERATE / MONITOR`**, or **`NO-GO · CRITICAL PACK FAULT`** decision with plain-English protection flag badges (even a single cell or single pack-wide critical breach sets the pack to `NO-GO`).
+- **Live DAQ vs. Replay Log Mode:** `Play / Pause`, `Restart`, `1× / 5× / 10×` replay speed, synchronized `Mission Timeline` scrubber (`t_s` and `%`), or `Live DAQ` latest-frame lock.
+- **Cell Voltage & Balancing Matrix (`Vc1–Vc4`):** Per-cell voltage bars with Amber (`3.10 V / 4.18 V`) and Red (`2.85 V CUV / 4.22 V COV`) limits, pack imbalance badge (`ΔV` Amber `≥ 120 mV`, Red `≥ 200 mV`), and passive **Active Cell Balancing Matrix** (`BAL ON` / `IDLE` and `Balancing Bitmask`).
+- **Pack Thermal Heatmap (`Tc1–Tc4` & MOSFET `Tfet`):** Color-coded cell thermal tiles (`°C` and `°C/min` heating rate; Amber `≥ 50 °C`, Red `≥ 60 °C`), estimated BMS MOSFET sensor `Tfet` (`Amber ≥ 65 °C`, `Red ≥ 85 °C`), pack thermal spread `ΔTpack` (`Amber ≥ 5 °C`, `Red ≥ 12 °C`), and peak heating rate `dT/dt`.
+- **4-Fault Stress Tester (`tests/fault_injector.py`):** Injects **`Coulomb Drift`** (`+0.55 A` sensor offset), **`Resistance Surge`** (`+0.28 Ω` tab/weld sag), **`Thermal Excursion`** (`+22 °C` duct blockage ramp), or **`Accelerated Fade`** onto target cell `C1–C4`.
+- **Autoencoder Pack XAI & Exportable Fault Log:** Localized cell/sensor attribution card plus session event table with **`CSV`** and **`JSON`** export.
+
+### Views 3 & 4 · Fleet Comparison & Model Performance
+- **Fleet Comparison:** Thermal impact charts (`4 °C` vs. `22–24 °C` vs. `43–44 °C`), Health vs. Internal Resistance correlation, and filterable 34-cell directory.
+- **Model Performance:** Held-out `GroupKFold` / chronological accuracy, conformal interval coverage, and model registry overview.
 
 ---
 
-## 2. Understanding Status & Data-Quality Flags (Client Guide)
+## 2. Understanding Status & Data-Quality Flags
 
-The dashboard includes built-in safety guardrails so corrupted lab files or physical edge cases never produce fake or misleading predictions:
+Built-in safety guardrails ensure corrupted lab files or physical edge cases never produce misleading predictions:
 
-| Flag / Pill in Dashboard | Meaning & Physical Cause | How the Platform Handles It |
+| Flag / Status in Dashboard | Meaning & Physical Cause | How the Platform Handles It |
 |---|---|---|
-| **`SYSTEM ONLINE · NORMAL`** (Green) | Selected cell is above `85%` health with normal resistance and thermal behavior. | Normal operation and routine logging. |
-| **`INSPECTION RECOMMENDED` / `MONITORING REQUIRED`** (Amber) | Health has reached `≤ 80%` (or `80%–85%` / `Re` growth `≥ 25%` / elevated fade rate). | Continue monitoring closely; schedule resistance/capacity checkup. |
-| **`ENGINEERING REVIEW REQUIRED`** (Red) | Health fell to `≤ 75%`, resistance surged `≥ 50%`, thermal fault triggered, or cell log is quarantined. | Advises retirement or bench inspection; eligibility becomes `NO-GO`. |
-| **`Testbed Software Crash Cohort`** (`B0049`, `B0050`, `B0051`, `B0052`) | **Not a bug in this dashboard.** In NASA's original lab testbed (`extra_infos/README_49_50_51_52.txt`), the experiment control software crashed on these 4 cold-chamber cells, leaving physically impossible impedance fits (`Re` down to `-9.69e17 mΩ` in `B0050`, `448,229 mΩ` in `B0052`) and discharge voltage spikes (`> 4.5 V`). | Instead of feeding corrupted sensor data into ML models and guessing fake health numbers, the system **automatically quarantines these 4 cells** (`NO-GO` + withheld Health/RUL forecasts). All other **30 cells** run normal forecasts. |
-| **`Early Voltage Cutoffs`** (e.g., `B0041` — `35` events) | Genuine cold/high-load voltage collapses where terminal voltage hit cutoff (`≤ 2.8 V`) prematurely with `≤ 0.05 Ah` delivered. | Separated from slow chemical capacity fade and surfaced cleanly as reliability events (disqualifies `Heavy Load 4 A`). |
-| **`Partial Lab Stops`** (`Data Verified · Audit`) | Incomplete mid-cycle stops (`> 2.8 V`, recorded as `0 Ah` in raw metadata, e.g., `1` cycle in `B0042`). | Quietly omitted from permanent capacity fade curves so Health (`%`) stays mathematically true. |
-| **`Ongoing / Above 80% Limit`** (Right-Censored) | Lab test ended before the cell ever dropped below `80%` End-of-Life (`14` cells). | Never invents synthetic failure dates; RUL upper-bound consistency is verified separately (`75.7%`). |
+| **`GO · PACK NOMINAL` / `SYSTEM ONLINE · NORMAL`** | Selected cell (`Health ≥ 85%`) or 4S pack is within voltage, `ΔV`, temperature, `ΔTpack`, `Tfet`, Coulomb-drift, RUL, and Autoencoder limits. | Normal operation and routine logging. |
+| **`ADVISORY · DERATE / MONITOR`** | Cell/pack crossed an Amber warning limit (`ΔV ≥ 120 mV`, `ΔT ≥ 5 °C`, `Tc ≥ 50 °C`, active cell balancing, or `75–85%` SoH). | Recommends climb power derate and monitoring the weakest cell. |
+| **`NO-GO · CRITICAL PACK FAULT`** | Any single cell or pack-wide rule breached a critical limit (`≤ 2.85 V` CUV, `≥ 4.22 V` COV, `Tc ≥ 60 °C`, `Tfet ≥ 85 °C`, `ΔV ≥ 200 mV`, `ΔT ≥ 12 °C`, `≥ 12%` Coulomb drift, AE MSE `> p99`, or weakest-cell RUL `≤ 15` cycles). | Flags immediate abort / Return-to-Home. *(Note: healthy early cycles like `B0005–B0007` `#1–#30` and `B0018` `#1–#23` run `GO` through ~90%+ of replay before NASA's `≤ 2.85 V` end-of-discharge cutoff.)* |
+| **`Testbed Software Crash Cohort`** (`B0049`–`B0052`) | NASA's lab control software crashed on these 4 cold-chamber cells (`extra_infos/README_49_50_51_52.txt`), producing physically corrupted impedance/voltage logs. | Automatically quarantined (`NO-GO` + forecasts withheld; substituted by `B0018` if selected as Pack Anchor `C4`). |
+| **`Early Voltage Cutoffs`** (e.g., `B0041`) | Cold/high-load voltage collapses hitting `≤ 2.8 V` prematurely (`≤ 0.05 Ah` delivered). | Tracked separately as reliability events rather than smooth chemical fade. |
+| **`Ongoing / Above 80% Limit`** (Right-Censored) | Lab test ended before dropping below `80%` EoL (`14` cells). | Never fabricates synthetic failure dates; RUL upper-bound consistency checked separately. |
 
 ---
 
@@ -48,29 +63,27 @@ The dashboard includes built-in safety guardrails so corrupted lab files or phys
   - **Future SoH Forecasting:** `Test MAE = 1.85%`, `RMSE = 2.41%`, `R² = 0.9108` (`99.4%` conformal coverage)
   - **Capacity Degradation:** `Test MAE = 0.0344 Ah`, `RMSE = 0.0441 Ah`, `R² = 0.9676` (`99.8%` coverage)
   - **Remaining Useful Life (RUL):** `Test MAE = 16.80 cycles`, `RMSE = 19.94 cycles`, `R² = 0.6334` (`±38.42` cycles, `94.1%` coverage)
-  - **Operational `+10-Step` Forecasts (`~93–203 s` ahead, vs. Persistence Baseline `y(t+10 steps)=y(t)`):**
+  - **Operational `+10-Step` Forecasts (`~93–203 s` ahead, vs. Persistence Baseline):**
     - Voltage: `R² = 0.8181` (vs. `0.6849` persistence; Chronological `0.9530`)
     - Current: `R² = 0.8506` (vs. `0.7944` persistence; Chronological `0.9725`)
     - Power (`P = V × I`): `R² = 0.9376` (vs. `0.8658` persistence; Chronological `0.9889`)
     - Remaining Energy: `R² = 0.9969` (Chronological `0.9951`)
     - Temperature: `R² = 0.9988` (vs. `0.9963` persistence; Chronological `0.9990`)
-  - **Per-Regime Anomaly Calibration:** Calibrated strictly on clean `dev` cycles per ambient chamber (`4 °C`, `22–24 °C`, `43 °C`); held-out test statistical outlier rate is **`4.98%`** alongside deterministic engineering & data-quality rules.
+  - **Per-Regime Anomaly Calibration:** Calibrated strictly on clean `dev` cycles per ambient chamber (`4 °C`, `22–24 °C`, `43 °C`); held-out test statistical outlier rate is **`4.98%`**.
 
 ---
 
-## 4. Repository Structure & Technical Reports
+## 4. Repository Structure & Key Artifacts
 
-- `src/data/`, `src/features/`, `src/models/`, `src/evaluation/`, `src/nlp/` — NASA ingestion, causal features, GroupKFold/conformal trainers, SHAP attribution, and validated Jinja2 NLP engine.
-- `backend/` — FastAPI server (`routes/api.py`, `services/nasa_service.py`, SQLite prediction logging).
-- `frontend/` — Next.js 15 + TypeScript + Tailwind + Recharts dashboard.
-- `tests/` — Automated pytest verification (`tests/test_api.py`, `tests/test_data_and_leakage.py`, `tests/test_models_and_nlp.py`).
-- `artifacts/models/` — All **9 pre-trained production `.joblib` models** (~`28 MB` total).
-- `reports/` — Full audit & benchmark suite:
-  - [`reports/dataset_comparison.md`](reports/dataset_comparison.md)
-  - [`reports/nasa_dataset_exploration.md`](reports/nasa_dataset_exploration.md)
-  - [`reports/nasa_data_quality.md`](reports/nasa_data_quality.md)
-  - [`reports/nasa_feature_dictionary.csv`](reports/nasa_feature_dictionary.csv)
-  - [`reports/nasa_model_comparison.csv`](reports/nasa_model_comparison.csv) & [`reports/nasa_final_model_evaluation.md`](reports/nasa_final_model_evaluation.md)
+- `src/data/`, `src/features/`, `src/evaluation/`, `src/nlp/` — NASA ingestion, causal feature pipelines, evaluation metrics, SHAP attribution, and validated Jinja2 NLP engine.
+- `src/physics/` — 2RC-ECM calibration (`ecm_calibration.py`) and EKF SoC/SoP + Coulomb-drift estimator (`ekf_estimator.py`).
+- `src/models/` — Tabular prognostics (`soh_model.py`, `capacity_model.py`, `rul_model.py`, `power_model.py`, `anomaly_model.py`, `maintenance_engine.py`, `model_registry.py`) plus PyTorch Hybrid SoH NN (`soh_hybrid_nn.py`), Unsupervised Autoencoder XAI (`autoencoder_anomaly.py`), Particle Filter RUL (`particle_filter_rul.py`), and 4S Pack Digital Twin (`pack_twin.py`).
+- `backend/` — FastAPI server (`main.py`, `routes/api.py`, `services/nasa_service.py`, `schemas/api_schemas.py`, SQLite prediction logging):
+  - Core endpoints: `/api/health`, `/api/batteries`, `/api/batteries/compare`, `/api/battery/{id}/overview`, `/api/battery/{id}/history`, `/api/battery/predict`, `/api/battery/{id}/physics`, `/api/pack/evaluate`, `/api/explanations/generate`, `/api/models/performance`, `/api/predictions/history`.
+- `frontend/` — Next.js 15 + TypeScript + Tailwind + Recharts dashboard (`components/PackMatrixView.tsx`, `components/PhysicsAndPrognosticsPanel.tsx`, `components/AutoencoderXaiAndPackPanel.tsx`, `lib/labels.ts`).
+- `tests/` — Automated pytest suite (`16` tests across `test_api.py`, `test_data_and_leakage.py`, `test_models_and_nlp.py`, `test_pack_diagnostics.py`) and 4-fault injector (`fault_injector.py`).
+- `artifacts/models/` — Pre-trained production models (`14` `.joblib` models, `soh_hybrid_nn.pt`, `autoencoder_anomaly.pt`, `ecm_params.json`, and `particle_filter_rul.json`).
+- `reports/` — Benchmark & quality audit reports ([`reports/nasa_final_model_evaluation.md`](reports/nasa_final_model_evaluation.md), [`reports/nasa_data_quality.md`](reports/nasa_data_quality.md), [`reports/nasa_dataset_exploration.md`](reports/nasa_dataset_exploration.md), [`reports/nasa_feature_dictionary.csv`](reports/nasa_feature_dictionary.csv), [`reports/nasa_model_comparison.csv`](reports/nasa_model_comparison.csv)).
 
 ---
 
@@ -79,20 +92,23 @@ The dashboard includes built-in safety guardrails so corrupted lab files or phys
 ### 1. Install Dependencies
 ```powershell
 pip install -r requirements.txt
-cd frontend; npm install; cd ..
+cd frontend
+npm install
+cd ..
 ```
 
 ### 2. Prepare Processed Data
-All **9 production `.joblib` models** are already included in `artifacts/models/` (no retraining needed). Because `data/processed/nasa_ts_forecast_features.parquet` (`141.4 MB`) exceeds GitHub's `100 MB` file limit, either extract `nasa_release_assets.zip` (built via `python scripts/build_release_bundle.py`) or regenerate `data/processed/` in `< 1 min` from the NASA dataset:
+All production artifacts in `artifacts/models/` are already included in the repository. Because `data/processed/nasa_ts_forecast_features.parquet` (`141.4 MB`) exceeds GitHub's `100 MB` file limit, either extract `nasa_release_assets.zip` (created with `python scripts/build_release_bundle.py`) or regenerate `data/processed/` locally from the NASA dataset:
 ```powershell
 python -m src.data.preprocessing
 python -m src.features.engineering
 ```
 
-*(Optional — retrain all models & run tests:)*
+*(Optional — retrain ML models, inspect physics/pack diagnostics, and run verification checks:)*
 ```powershell
 python -u -m src.models.train_all
 pytest -v
+cd frontend; npm run lint; npm run build; cd ..
 ```
 
 ### 3. Start Backend & Frontend
@@ -105,4 +121,6 @@ Terminal 2 (Next.js Dashboard on port `3000`):
 cd frontend
 npm run dev
 ```
+*(Or run `npm run start` after `npm run build` for production serving.)*
+
 Open **http://localhost:3000** (API docs at **http://127.0.0.1:8000/docs**).
