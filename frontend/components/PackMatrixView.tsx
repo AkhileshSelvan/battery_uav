@@ -70,6 +70,8 @@ const ALERT_FLAGS: Record<string, { onset: string[]; covers: string }> = {
   PACK_THERMAL_GRADIENT_RED: { onset: ["DT_RED"], covers: "DT_RED" },
   COULOMB_DRIFT_FAULT: { onset: ["COULOMB_DRIFT"], covers: "COULOMB_DRIFT" },
   AUTOENCODER_XAI_ANOMALY: { onset: ["AE_ANOMALY"], covers: "AE_ANOMALY" },
+  PACK_RUL_CRITICAL: { onset: ["RUL_LOW"], covers: "RUL_LOW" },
+  PACK_RUL_AMBER: { onset: ["RUL_LOW"], covers: "RUL_LOW" },
 };
 
 const FLAG_DETAILS: Record<string, string> = {
@@ -87,6 +89,7 @@ const FLAG_DETAILS: Record<string, string> = {
   TFET_RED: "Estimated MOSFET temperature at or above 85 °C.",
   COULOMB_DRIFT: "EKF and Coulomb counting diverge.",
   AE_ANOMALY: "Autoencoder reconstruction error above threshold.",
+  RUL_LOW: "Weakest cell RUL is at or below 15 cycles.",
 };
 
 /** One log row per pack alert and per register flag, each stamped with its first frame. */
@@ -565,6 +568,12 @@ export function PackMatrixView({
             {loading ? <span className="text-xs text-ink-mute">Evaluating pack digital twin…</span> : null}
           </div>
 
+          {pack?.quarantine_notice ? (
+            <div className="rounded-[8px] border border-amber-line bg-amber-bg px-3 py-2 text-xs text-amber-fg">
+              {pack.quarantine_notice}
+            </div>
+          ) : null}
+
           {error ? (
             <div className="rounded-[8px] border border-coral-line bg-coral-bg px-3 py-2 text-xs text-coral-fg">
               Pack evaluation error: {error}
@@ -621,6 +630,7 @@ export function PackMatrixView({
               sub="Amber: ≤ 3.10 V / ≥ 4.18 V · Red: ≤ 2.85 V / ≥ 4.22 V · Imbalance ΔV Amber ≥ 120 mV, Red ≥ 200 mV"
               right={
                 <Badge
+                  className="normal-case"
                   tone={
                     currentFrame.pack_dv_mv >= 200
                       ? "coral"
@@ -639,7 +649,7 @@ export function PackMatrixView({
                   <BarChart data={currentFrame.cells} margin={{ top: 16, right: 74, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
                     <XAxis dataKey="cell_id" tick={{ fontSize: 12 }} />
-                    <YAxis domain={[1.8, 4.4]} ticks={[2.0, 2.5, 3.0, 3.5, 4.0, 4.4]} tick={{ fontSize: 11 }} unit=" V" />
+                    <YAxis domain={[1.5, 4.4]} ticks={[1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.4]} tick={{ fontSize: 11 }} unit=" V" />
                     <Tooltip content={<VoltageTooltip mapping={cellMapping} />} />
                     <ReferenceLine y={4.22} stroke="#c84b31" strokeDasharray="4 4" label={{ value: "COV 4.22V", position: "right", dy: -5, fontSize: 10, fill: "#c84b31" }} />
                     <ReferenceLine y={4.18} stroke="#c97a16" strokeDasharray="3 3" label={{ value: "4.18V", position: "right", dy: 6, fontSize: 10, fill: "#c97a16" }} />

@@ -689,43 +689,87 @@ class NasaBatteryService:
         battery_id: str | None = None,
         cycle_idx: int | None = None,
     ) -> dict[str, Any]:
-        """Assemble a 4S UAV pack anchored on peer NASA cells (C1-C3) + active selected battery/cycle (C4)."""
-        peers = [b for b in ("B0005", "B0006", "B0007", "B0018") if b != battery_id][:3]
+        """Assemble a 4S UAV pack anchored on regime-matched NASA peers (C1-C3) + active battery/cycle (C4)."""
+        requested_bid = battery_id
         c4_bid = battery_id if battery_id else "B0018"
         c4_cycs = self._get_battery_cycles(c4_bid)
+        quarantine_notice: str | None = None
         if bool(c4_cycs.iloc[-1].get("is_crashed_cohort", False)) or self.ts_feat[self.ts_feat["battery_id"] == c4_bid].empty:
             c4_bid = "B0018"
+            c4_cycs = self._get_battery_cycles(c4_bid)
+            if requested_bid:
+                quarantine_notice = (
+                    f"Selected cell {requested_bid} belongs to NASA B0049-B0052 software-crash cohort "
+                    f"(or lacks clean continuous waveforms); C4 substituted with {c4_bid}."
+                )
+
+        # Match C1-C3 peer cohort to C4's ambient temperature regime when clean sibling cells exist
+        c4_amb = float(c4_cycs["ambient_temperature"].median())
+        if c4_amb <= 10.0:
+            cohort_pool = ("B0053", "B0054", "B0055", "B0056", "B0045", "B0047")
+        elif c4_amb >= 35.0:
+            cohort_pool = ("B0029", "B0030", "B0031", "B0032", "B0039")
+        else:
+            cohort_pool = ("B0005", "B0006", "B0007", "B0018")
+
+        peers = [
+            b for b in cohort_pool
+            if b != c4_bid and not self.ts_feat[self.ts_feat["battery_id"] == b].empty
+        ]
+        if len(peers) < 3:
+            for b in ("B0005", "B0006", "B0007", "B0018"):
+                if b != c4_bid and b not in peers:
+                    peers.append(b)
+        peers = peers[:3]
 
         pack_source_map = {"C1": peers[0], "C2": peers[1], "C3": peers[2], "C4": c4_bid}
         pack_cycle_map: dict[str, int] = {}
         ts_map: dict[str, pd.DataFrame] = {}
         cyc_map: dict[str, pd.DataFrame] = {}
 
+        # Determine C4 target cycle & normalized life progress so C1-C3 stay in sync
+        c4_clean_all = c4_cycs[c4_cycs["is_clean_cycle"]].sort_values("cycle_idx")
+        c4_max_cyc = max(1, int(c4_clean_all.iloc[-1]["cycle_idx"]))
+        if cycle_idx is not None:
+            c4_sub = c4_clean_all[c4_clean_all["cycle_idx"] <= cycle_idx]
+            c4_target_cyc = int(c4_sub.iloc[-1]["cycle_idx"]) if not c4_sub.empty else int(c4_clean_all.iloc[0]["cycle_idx"])
+        elif battery_id:
+            c4_target_cyc = c4_max_cyc
+        else:
+            c4_target_cyc = min(10, c4_max_cyc)
+        c4_life_frac = min(1.0, max(0.05, c4_target_cyc / c4_max_cyc))
+
         for cell_id, bid in pack_source_map.items():
             cycs = self._get_battery_cycles(bid)
             ts_all_bat = self.ts_feat[self.ts_feat["battery_id"] == bid]
             avail_ts_cycles = sorted(int(c) for c in ts_all_bat["cycle_idx"].unique())
+            clean_all = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx")
+            max_bat_cyc = max(1, int(clean_all.iloc[-1]["cycle_idx"]))
 
-            if cell_id == "C4" and cycle_idx is not None:
-                clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= cycle_idx)].sort_values("cycle_idx")
-                if clean_cycs.empty:
-                    clean_cycs = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx").head(1)
-                target_cyc = int(clean_cycs.iloc[-1]["cycle_idx"])
-            elif cell_id == "C4":
-                clean_cycs = cycs[cycs["is_clean_cycle"]].sort_values("cycle_idx")
-                target_cyc = int(clean_cycs.iloc[-1]["cycle_idx"]) if battery_id else min(10, int(clean_cycs.iloc[-1]["cycle_idx"]))
-                if battery_id is None:
-                    clean_cycs = clean_cycs[clean_cycs["cycle_idx"] <= 20]
+            if cell_id == "C4":
+                target_cyc = c4_target_cyc
             else:
-                clean_cycs = cycs[cycs["is_clean_cycle"] & (cycs["cycle_idx"] <= 20)].sort_values("cycle_idx")
-                target_cyc = 10
+                target_cyc = max(1, min(max_bat_cyc, int(round(c4_life_frac * max_bat_cyc))))
 
             if avail_ts_cycles and target_cyc not in avail_ts_cycles:
                 le = [c for c in avail_ts_cycles if c <= target_cyc]
                 target_cyc = le[-1] if le else avail_ts_cycles[0]
 
-            ts_bat = ts_all_bat[ts_all_bat["cycle_idx"] == target_cyc]
-            ts_map[cell_id] = ts_bat.sort_values("Time").reset_index(drop=True)
+            clean_cycs = clean_all[clean_all["cycle_idx"] <= target_cyc]
+            if clean_cycs.empty:
+                clean_cycs = clean_all.head(1)
+
+            ts_bat = ts_all_bat[ts_all_bat["cycle_idx"] == target_cyc].sort_values("Time").reset_index(drop=True)
+            # Trim trailing post-discharge relaxation rest & deep lab cutoff tail (< 2.95 V)
+            if len(ts_bat) >= 40:
+                act_idx = np.where(ts_bat["Current_measured"].abs() >= 0.15)[0]
+                if len(act_idx) >= 30:
+                    ts_bat = ts_bat.iloc[: int(act_idx[-1]) + 1].reset_index(drop=True)
+                above = ts_bat[ts_bat["Voltage_measured"] >= 2.95]
+                if len(above) >= max(30, int(0.80 * len(ts_bat))):
+                    ts_bat = above.reset_index(drop=True)
+
+            ts_map[cell_id] = ts_bat
             cyc_map[cell_id] = clean_cycs.reset_index(drop=True)
             pack_cycle_map[cell_id] = int(target_cyc)
 
@@ -744,12 +788,13 @@ class NasaBatteryService:
             cell_timeseries_map=ts_map,
             cell_cycles_map=cyc_map,
             n_particles=n_particles,
-            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 8.0)),
+            coulomb_drift_threshold_pct=float(self.config["modeling"].get("ekf_coulomb_drift_threshold_pct", 12.0)),
         )
         return {
             "dataset_source": "nasa_pcoe",
             "pack_cell_mapping": pack_source_map,
             "pack_cycle_mapping": pack_cycle_map,
+            "quarantine_notice": quarantine_notice,
             "fault_injection": fault_meta,
             **out,
         }

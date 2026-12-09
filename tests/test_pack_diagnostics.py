@@ -177,7 +177,7 @@ def test_fault_injector_all_4_synthetic_faults() -> None:
     ts_f1, cyc_f1, _ = inject_fault_into_pack(ts_map, cyc_map, "coulomb_drift", target_cell="C4")
     res_f1 = twin.evaluate_pack(ts_f1, cyc_f1, n_particles=600)
     assert res_f1["coulomb_drift_cells"] == ["C4"]
-    assert res_f1["cells"]["C4"]["ecm_ekf"]["max_abs_coulomb_drift_pct"] >= 8.0
+    assert res_f1["cells"]["C4"]["ecm_ekf"]["max_abs_coulomb_drift_pct"] >= 12.0
 
     # Fault 2: Resistance surge / voltage sag
     ts_f2, cyc_f2, _ = inject_fault_into_pack(ts_map, cyc_map, "resistance_surge", target_cell="C4")
@@ -200,6 +200,7 @@ def test_fault_injector_all_4_synthetic_faults() -> None:
     ts_f4, cyc_f4, _ = inject_fault_into_pack(ts_map, cyc_map, "accelerated_fade", target_cell="C4")
     res_f4 = twin.evaluate_pack(ts_f4, cyc_f4, n_particles=600)
     assert res_f4["cells"]["C4"]["particle_filter_rul"]["rul_median_cycles"] < nominal["cells"]["C4"]["particle_filter_rul"]["rul_median_cycles"]
+    assert any(a["code"] == "PACK_RUL_CRITICAL" for a in res_f4["pack_alerts"])
 
 
 def test_pack_and_physics_api_endpoints() -> None:
@@ -213,13 +214,19 @@ def test_pack_and_physics_api_endpoints() -> None:
         assert "autoencoder_xai" in phys
         assert "particle_filter_rul" in phys
 
-        r_nom = client.post("/api/pack/evaluate", json={"fault_type": "nominal", "target_cell": "C4", "n_particles": 600})
+        r_nom = client.post("/api/pack/evaluate", json={"fault_type": "nominal", "target_cell": "C4", "n_particles": 600, "battery_id": "B0007", "cycle_idx": 50})
         assert r_nom.status_code == 200
         nom = r_nom.json()
         assert nom["pack_cells_count"] == 4
         assert nom["autoencoder_pack_xai"]["pack_anomalous"] is False
+        assert nom["quarantine_notice"] is None
+        assert nom["pack_telemetry_frames"][-1]["status"] != "red"
 
-        r_fault = client.post("/api/pack/evaluate", json={"fault_type": "thermal_excursion", "target_cell": "C4", "n_particles": 600})
+        r_crash = client.post("/api/pack/evaluate", json={"fault_type": "nominal", "target_cell": "C4", "n_particles": 600, "battery_id": "B0050"})
+        assert r_crash.status_code == 200
+        assert r_crash.json()["quarantine_notice"] is not None
+
+        r_fault = client.post("/api/pack/evaluate", json={"fault_type": "thermal_excursion", "target_cell": "C4", "n_particles": 600, "battery_id": "B0007", "cycle_idx": 50})
         assert r_fault.status_code == 200
         flt = r_fault.json()
         assert flt["autoencoder_pack_xai"]["pack_anomalous"] is True

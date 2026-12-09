@@ -37,7 +37,7 @@ class PackDigitalTwin:
         cycles_history: pd.DataFrame,
         hi_history: pd.DataFrame | None = None,
         n_particles: int = 800,
-        coulomb_drift_threshold_pct: float = 8.0,
+        coulomb_drift_threshold_pct: float = 12.0,
     ) -> dict[str, Any]:
         """Run full 2RC-ECM + EKF + Hybrid NN + Autoencoder + Particle Filter on a single cell."""
         ts_sorted = ts_cycle.sort_values("Time").reset_index(drop=True)
@@ -127,7 +127,7 @@ class PackDigitalTwin:
         cell_timeseries_map: dict[str, pd.DataFrame],
         cell_cycles_map: dict[str, pd.DataFrame],
         n_particles: int = 800,
-        coulomb_drift_threshold_pct: float = 8.0,
+        coulomb_drift_threshold_pct: float = 12.0,
     ) -> dict[str, Any]:
         """Evaluate an N-cell series UAV pack (e.g. 12S C1..C12) with pack-level SoC, SoP, RUL & XAI."""
         cell_outputs: dict[str, dict[str, Any]] = {}
@@ -183,12 +183,19 @@ class PackDigitalTwin:
         if ae_pack["pack_anomalous"]:
             pack_alerts.append({"severity": "critical", "code": "AUTOENCODER_XAI_ANOMALY", "detail": ae_pack["xai_summary"]})
 
+        pack_rul = round(float(min(ruls)), 2)
+        if pack_rul <= 15.0:
+            pack_alerts.append({"severity": "critical", "code": "PACK_RUL_CRITICAL", "detail": f"Weakest cell {weakest_rul_cell} projected RUL is {pack_rul:.0f} cycles (<= 15 cycle retirement threshold)."})
+        elif pack_rul <= 30.0:
+            pack_alerts.append({"severity": "warning", "code": "PACK_RUL_AMBER", "detail": f"Weakest cell {weakest_rul_cell} projected RUL is {pack_rul:.0f} cycles (<= 30 cycle advisory threshold)."})
+
         telemetry_frames = self._build_pack_telemetry_frames(
             cell_timeseries_map=cell_timeseries_map,
             cell_outputs=cell_outputs,
             ae_pack=ae_pack,
             drift_cells=drift_cells,
             pack_sop_kw=pack_sop_kw,
+            pack_rul=pack_rul,
         )
         tfet_max_c = max((f["tfet_c"] for f in telemetry_frames), default=0.0)
         latest_bal_mask = telemetry_frames[-1]["bal_stat_mask"] if telemetry_frames else 0
@@ -221,6 +228,7 @@ class PackDigitalTwin:
         ae_pack: dict[str, Any],
         drift_cells: list[str],
         pack_sop_kw: float,
+        pack_rul: float = 100.0,
         n_frames: int = 36,
     ) -> list[dict[str, Any]]:
         """Extract synchronized per-cell Vc/Tc/Tfet/BAL_STAT/FAULT_REG replay frames."""
@@ -328,8 +336,10 @@ class PackDigitalTwin:
                 flags.append("COULOMB_DRIFT")
             if ae_pack.get("pack_anomalous") and frac >= 0.35:
                 flags.append("AE_ANOMALY")
+            if pack_rul <= 15.0 and frac >= 0.35:
+                flags.append("RUL_LOW")
 
-            if any(f.endswith("_RED") or f in ("COULOMB_DRIFT", "AE_ANOMALY") for f in flags):
+            if any(f.endswith("_RED") or f in ("COULOMB_DRIFT", "AE_ANOMALY", "RUL_LOW") for f in flags):
                 frame_status = "red"
             elif any(f.endswith("_AMBER") for f in flags) or bal_mask > 0:
                 frame_status = "amber"

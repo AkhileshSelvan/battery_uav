@@ -238,7 +238,7 @@ class EKFSoCEstimator:
         i_dis_a: float,
         dt_s: float,
         temp_c: float,
-        coulomb_drift_threshold_pct: float = 8.0,
+        coulomb_drift_threshold_pct: float = 12.0,
         i_max_cell_a: float = 6.0,
     ) -> EKFStepResult:
         """Advance EKF and parallel Coulomb counter by dt_s seconds."""
@@ -318,7 +318,7 @@ class EKFSoCEstimator:
         discharge_negative: bool = True,
         initial_soc: float | None = None,
         coulomb_init_soc: float | None = None,
-        coulomb_drift_threshold_pct: float = 8.0,
+        coulomb_drift_threshold_pct: float = 12.0,
     ) -> list[EKFStepResult]:
         """Run EKF + Coulomb drift cross-check across an entire discharge trajectory."""
         n = len(t_s)

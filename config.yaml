@@ -34,7 +34,7 @@ modeling:
   forecast_horizons_cycles: [5, 10, 20, 30]
   nasa_ts_forecast_horizon_steps: 10
   conformal_alpha: 0.10
-  ekf_coulomb_drift_threshold_pct: 8.0
+  ekf_coulomb_drift_threshold_pct: 12.0
   particle_filter_n_particles: 800
   autoencoder_threshold_percentile: 99.0
 

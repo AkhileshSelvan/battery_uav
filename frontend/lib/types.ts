@@ -378,6 +378,7 @@ export interface PackEvaluateResponse {
   dataset_source: string;
   pack_cell_mapping: Record<string, string>;
   pack_cycle_mapping?: Record<string, number>;
+  quarantine_notice?: string | null;
   fault_injection: {
     fault_type: string;
     target_cell: string | null;

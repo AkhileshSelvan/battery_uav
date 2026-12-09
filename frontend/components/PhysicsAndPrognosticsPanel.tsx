@@ -83,7 +83,7 @@ export function PhysicsAndPrognosticsPanel({ physics }: { physics: BatteryPhysic
             <span className="ml-auto text-xs text-ink-mute">max |EKF−CC|</span>
           </div>
           <p className="num mt-1.5 text-[11px] text-ink-mute">
-            End CC: <b className="text-ink">{fmt(ekf.soc_coulomb_end_pct, 1)}%</b> · Limit <b className="text-ink">8.0%</b>
+            End CC: <b className="text-ink">{fmt(ekf.soc_coulomb_end_pct, 1)}%</b> · Limit <b className="text-ink">12.0%</b>
           </p>
         </Card>
 

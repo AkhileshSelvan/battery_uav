@@ -182,6 +182,12 @@ export function AutoencoderXaiAndPackPanel({
             </label>
           </div>
 
+          {pack?.quarantine_notice ? (
+            <div className="rounded-[8px] border border-amber-line bg-amber-bg px-3 py-2 text-xs text-amber-fg">
+              {pack.quarantine_notice}
+            </div>
+          ) : null}
+
           {packLoading && !pack ? (
             <div className="h-[160px] animate-pulseDot rounded-[8px] bg-canvas" />
           ) : pack ? (
