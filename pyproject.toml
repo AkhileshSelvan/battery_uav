@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uav_battery_ivhm"
+version = "0.1.0"
+description = "Installable UAV Li-Ion Battery Integrated Vehicle Health Management (IVHM) runtime package"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "scipy>=1.12.0",
+    "torch>=2.2.0",
+    "pyyaml>=6.0.0",
+    "pyarrow>=18.0.0",
+]
+
+[project.optional-dependencies]
+tdms = ["nptdms>=1.9.0"]
+serial = ["pyserial>=3.5"]
+can = ["python-can>=4.3.0"]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+uav-ivhm-profile = "uav_battery_ivhm.profiler:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["uav_battery_ivhm*"]

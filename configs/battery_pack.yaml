@@ -1,0 +1,88 @@
+# UAV Li-Ion Battery Pack & IVHM Runtime Configuration
+# Thresholds implement Section 5 of the UAV Li-Ion Battery IVHM specification.
+
+pack:
+  name: "UAV-6S-LiIon-Pack"
+  chemistry: "Li-ion NMC/NCA 18650"
+  cell_count: 6
+  temp_sensor_count: 4
+  nominal_capacity_ah: 2.0
+  continuous_current_a: 10.0
+  pulse_current_a: 20.0
+  i_max_cell_a: 6.0
+  eol_soh_pct: 80.0
+  baseline_rdc_ohm: 0.085
+
+artifacts:
+  ecm_params_path: "artifacts/models/ecm_params.json"
+  soh_hybrid_nn_path: "artifacts/models/soh_hybrid_nn.pt"
+  autoencoder_path: "artifacts/models/autoencoder_anomaly.pt"
+  particle_filter_path: "artifacts/models/particle_filter_rul.json"
+
+daq:
+  ring_buffer_seconds: 10.0
+  staleness_timeout_s: 0.75
+  hard_timeout_s: 1.5
+  lowpass_alpha: 0.35
+  discharge_positive: true
+
+features:
+  dcir_min_step_a: 0.5
+  dcir_min_ohm: 0.005
+  dcir_max_ohm: 2.0
+  dcir_ema_alpha: 0.30
+  bal_duty_window_frames: 200
+
+models:
+  ekf_coulomb_drift_amber_pct: 12.0
+  ekf_coulomb_drift_red_pct: 15.0
+  ekf_innovation_amber_v: 0.12
+  ekf_innovation_red_v: 0.25
+  particle_filter_n_particles: 800
+  particle_filter_seed: 42
+
+thresholds:
+  # 5.1 Electrical & Voltage Thresholds
+  cell_v_amber_high_v: 4.18
+  cell_v_red_high_v: 4.22
+  cell_v_amber_low_v: 3.10
+  cell_v_red_low_v: 2.85
+  imbalance_rest_amber_mv: 50.0
+  imbalance_load_amber_mv: 120.0
+  imbalance_red_mv: 200.0
+  imbalance_jump_amber_mv: 20.0
+  load_current_rest_threshold_a: 0.25
+  vpack_vload_amber_v: 0.25
+  vpack_vload_red_v: 0.80
+
+  # 5.2 Current & Impedance Thresholds
+  current_amber_pct_of_continuous: 85.0
+  current_amber_duration_s: 10.0
+  current_red_pct_of_continuous: 100.0
+  dcir_growth_amber_pct: 25.0
+  dcir_growth_red_pct: 60.0
+
+  # 5.3 Thermal Thresholds
+  temp_discharge_amber_high_c: 50.0
+  temp_discharge_red_high_c: 60.0
+  temp_discharge_amber_low_c: 0.0
+  temp_discharge_red_low_c: -10.0
+  temp_charge_amber_high_c: 45.0
+  temp_charge_red_high_c: 50.0
+  temp_charge_amber_low_c: 5.0
+  temp_charge_red_low_c: 0.0
+  dt_pack_amber_c: 5.0
+  dt_pack_red_c: 12.0
+  dt_rate_red_c_per_min: 2.5
+  tfet_amber_c: 65.0
+  tfet_red_c: 85.0
+  tfet_above_cell_amber_c: 15.0
+
+  # 5.4 State, Health, Balancing & DAQ Status
+  soc_amber_pct: 25.0
+  soc_red_pct: 15.0
+  soh_amber_pct: 80.0
+  soh_red_pct: 70.0
+  rul_amber_cycles: 30.0
+  rul_red_cycles: 15.0
+  bal_duty_excess_amber_pct: 30.0
