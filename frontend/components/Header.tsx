@@ -4,10 +4,11 @@ import { Activity } from "lucide-react";
 import { cx, maintenanceTone } from "@/lib/ui";
 import { Badge, Dot } from "./primitives";
 
-export type View = "live" | "compare" | "models";
+export type View = "live" | "pack" | "compare" | "models";
 
 const TABS: { id: View; label: string }[] = [
   { id: "live", label: "Live Analytics & Forecast" },
+  { id: "pack", label: "Pack Matrix & Thermal" },
   { id: "compare", label: "Fleet Comparison" },
   { id: "models", label: "Accuracy & Key Drivers" },
 ];

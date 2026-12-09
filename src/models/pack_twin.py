@@ -183,6 +183,17 @@ class PackDigitalTwin:
         if ae_pack["pack_anomalous"]:
             pack_alerts.append({"severity": "critical", "code": "AUTOENCODER_XAI_ANOMALY", "detail": ae_pack["xai_summary"]})
 
+        telemetry_frames = self._build_pack_telemetry_frames(
+            cell_timeseries_map=cell_timeseries_map,
+            cell_outputs=cell_outputs,
+            ae_pack=ae_pack,
+            drift_cells=drift_cells,
+            pack_sop_kw=pack_sop_kw,
+        )
+        tfet_max_c = max((f["tfet_c"] for f in telemetry_frames), default=0.0)
+        latest_bal_mask = telemetry_frames[-1]["bal_stat_mask"] if telemetry_frames else 0
+        latest_fault_flags = telemetry_frames[-1]["fault_reg_flags"] if telemetry_frames else []
+
         return {
             "pack_cells_count": n_series,
             "pack_soc_ekf_pct": round(float(min(mid_socs)), 2),
@@ -197,4 +208,155 @@ class PackDigitalTwin:
             "coulomb_drift_cells": drift_cells,
             "autoencoder_pack_xai": ae_pack,
             "cells": cell_outputs,
+            "pack_tfet_max_c": tfet_max_c,
+            "pack_bal_stat_mask": latest_bal_mask,
+            "pack_fault_reg_flags": latest_fault_flags,
+            "pack_telemetry_frames": telemetry_frames,
         }
+
+    def _build_pack_telemetry_frames(
+        self,
+        cell_timeseries_map: dict[str, pd.DataFrame],
+        cell_outputs: dict[str, dict[str, Any]],
+        ae_pack: dict[str, Any],
+        drift_cells: list[str],
+        pack_sop_kw: float,
+        n_frames: int = 36,
+    ) -> list[dict[str, Any]]:
+        """Extract synchronized per-cell Vc/Tc/Tfet/BAL_STAT/FAULT_REG replay frames."""
+        sorted_cids = sorted(cell_timeseries_map.keys())
+        sorted_dfs = {
+            cid: cell_timeseries_map[cid].sort_values("Time").reset_index(drop=True)
+            for cid in sorted_cids
+        }
+        max_duration_s = max(
+            (float(df["Time"].iloc[-1]) - float(df["Time"].iloc[0]) for df in sorted_dfs.values() if len(df) > 1),
+            default=1800.0,
+        )
+        frames: list[dict[str, Any]] = []
+        for k in range(n_frames):
+            frac = k / max(1, n_frames - 1)
+            raw_cells: list[dict[str, Any]] = []
+            for cid in sorted_cids:
+                df = sorted_dfs[cid]
+                if df.empty:
+                    continue
+                idx = min(len(df) - 1, int(round(frac * (len(df) - 1))))
+                prev_idx = max(0, idx - max(1, len(df) // n_frames))
+                v = float(df["Voltage_measured"].iloc[idx])
+                i_dis = abs(float(df["Current_measured"].iloc[idx]))
+                temp = float(df["Temperature_measured"].iloc[idx])
+                t_s = float(df["Time"].iloc[idx])
+                dt_s = max(1.0, t_s - float(df["Time"].iloc[prev_idx]))
+                dt_rate = ((temp - float(df["Temperature_measured"].iloc[prev_idx])) / dt_s) * 60.0
+                ekf = cell_outputs[cid]["ecm_ekf"]
+                if "soc_cycle_pct" in df.columns and pd.notna(df["soc_cycle_pct"].iloc[idx]):
+                    soc_pct = float(df["soc_cycle_pct"].iloc[idx])
+                else:
+                    soc_pct = float(max(0.0, min(100.0, 100.0 * (1.0 - frac) + ekf["soc_ekf_end_pct"] * frac)))
+                raw_cells.append(
+                    {
+                        "cell_id": cid,
+                        "voltage_v": round(v, 4),
+                        "current_a": round(i_dis, 3),
+                        "temp_c": round(temp, 2),
+                        "dT_dt_c_per_min": round(dt_rate, 2),
+                        "soc_ekf_pct": round(soc_pct, 1),
+                        "sop_w": round(float(ekf["sop_discharge_mid_w"]), 2),
+                        "ae_anomalous": bool(cell_outputs[cid]["autoencoder_xai"]["is_anomalous"]),
+                        "ae_mse": round(float(cell_outputs[cid]["autoencoder_xai"]["max_window_mse"]), 4),
+                        "t_s": t_s,
+                    }
+                )
+            if not raw_cells:
+                continue
+
+            voltages = [c["voltage_v"] for c in raw_cells]
+            temps = [c["temp_c"] for c in raw_cells]
+            currents = [c["current_a"] for c in raw_cells]
+            v_min, v_max = min(voltages), max(voltages)
+            v_mean = sum(voltages) / len(voltages)
+            t_min, t_max = min(temps), max(temps)
+            mean_i = sum(currents) / len(currents)
+            dv_mv = round((v_max - v_min) * 1000.0, 1)
+            dt_c = round(t_max - t_min, 2)
+            max_dt_rate = round(max(c["dT_dt_c_per_min"] for c in raw_cells), 2)
+            tfet_c = round(t_max + 7.5 + 1.15 * (mean_i ** 2) + (9.0 if dv_mv >= 150.0 else 0.0), 2)
+
+            bal_mask = 0
+            for bit_idx, c in enumerate(raw_cells):
+                delta_mv = round((c["voltage_v"] - v_mean) * 1000.0, 1)
+                c["delta_from_mean_mv"] = delta_mv
+                # Passive balancing can only bleed charge, so only cells above the lowest one qualify.
+                bal_active = dv_mv >= 50.0 and round((c["voltage_v"] - v_min) * 1000.0, 1) >= 50.0
+                c["balancing"] = bool(bal_active)
+                if bal_active:
+                    bal_mask |= 1 << bit_idx
+                if c["voltage_v"] <= 2.85 or c["voltage_v"] >= 4.22 or c["temp_c"] >= 60.0:
+                    c["status"] = "red"
+                elif c["voltage_v"] <= 3.10 or c["voltage_v"] >= 4.18 or c["temp_c"] >= 50.0 or bal_active:
+                    c["status"] = "amber"
+                else:
+                    c["status"] = "green"
+
+            flags: list[str] = []
+            if v_min <= 2.85:
+                flags.append("CUV_RED")
+            elif v_min <= 3.10:
+                flags.append("CUV_AMBER")
+            if v_max >= 4.22:
+                flags.append("COV_RED")
+            elif v_max >= 4.18:
+                flags.append("COV_AMBER")
+            if dv_mv >= 200.0:
+                flags.append("DV_RED")
+            elif dv_mv >= 120.0:
+                flags.append("DV_AMBER")
+            if t_max >= 60.0:
+                flags.append("OTD_RED")
+            elif t_max >= 50.0:
+                flags.append("OTD_AMBER")
+            if dt_c >= 12.0:
+                flags.append("DT_RED")
+            elif dt_c >= 5.0:
+                flags.append("DT_AMBER")
+            if tfet_c >= 85.0:
+                flags.append("TFET_RED")
+            elif tfet_c >= 65.0:
+                flags.append("TFET_AMBER")
+            if drift_cells and frac >= 0.20:
+                flags.append("COULOMB_DRIFT")
+            if ae_pack.get("pack_anomalous") and frac >= 0.35:
+                flags.append("AE_ANOMALY")
+
+            if any(f.endswith("_RED") or f in ("COULOMB_DRIFT", "AE_ANOMALY") for f in flags):
+                frame_status = "red"
+            elif any(f.endswith("_AMBER") for f in flags) or bal_mask > 0:
+                frame_status = "amber"
+            else:
+                frame_status = "green"
+
+            min_soc = min(c["soc_ekf_pct"] for c in raw_cells)
+            endurance_min = round(max(0.0, (min_soc / 100.0) * (max_duration_s / 60.0)), 1)
+            frames.append(
+                {
+                    "frame_idx": k,
+                    "t_s": round(sum(c["t_s"] for c in raw_cells) / len(raw_cells), 1),
+                    "progress_pct": round(frac * 100.0, 1),
+                    "pack_voltage_v": round(sum(voltages), 3),
+                    "pack_current_a": round(mean_i, 3),
+                    "pack_soc_pct": round(min_soc, 1),
+                    "pack_sop_kw": round(pack_sop_kw * max(0.35, min_soc / 100.0), 3),
+                    "estimated_endurance_min": endurance_min,
+                    "pack_dv_mv": dv_mv,
+                    "pack_dt_c": dt_c,
+                    "max_dT_dt_c_per_min": max_dt_rate,
+                    "tfet_c": tfet_c,
+                    "bal_stat_mask": bal_mask,
+                    "fault_reg_flags": flags,
+                    "status": frame_status,
+                    "cells": [{k2: v2 for k2, v2 in c.items() if k2 != "t_s"} for c in raw_cells],
+                }
+            )
+        return frames
+

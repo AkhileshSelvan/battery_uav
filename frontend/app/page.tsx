@@ -36,6 +36,7 @@ import { MissionReadiness } from "@/components/MissionReadiness";
 import { ModelPerformance } from "@/components/ModelPerformance";
 import { NlpIntelligence } from "@/components/NlpIntelligence";
 import { OperationalForecasts } from "@/components/OperationalForecasts";
+import { PackMatrixView } from "@/components/PackMatrixView";
 import { PhysicsAndPrognosticsPanel } from "@/components/PhysicsAndPrognosticsPanel";
 
 const RETRY_MS = 3000;
@@ -243,6 +244,17 @@ export default function Page() {
             </div>
             <NlpIntelligence pred={pred} />
           </>
+        ) : view === "pack" ? (
+          <PackMatrixView
+            batteries={batteries}
+            selectedId={selectedId}
+            onSelectId={(id) => {
+              setPlaying(false);
+              setSelectedId(id);
+              setCycleIdx(undefined);
+            }}
+            cycleIdx={overview?.selected_cycle_idx ?? cycleIdx}
+          />
         ) : view === "compare" ? (
           <BatteryComparison
             batteries={batteries}
