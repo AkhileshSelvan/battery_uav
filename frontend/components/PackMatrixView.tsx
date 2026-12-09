@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertOctagon,
@@ -12,6 +12,7 @@ import {
   Radio,
   RotateCcw,
   ShieldAlert,
+  ShieldQuestion,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -50,11 +51,100 @@ interface FaultLogEntry {
   id: string;
   timestamp: string;
   mode: "live" | "replay";
-  t_s: number;
+  /** Start of the first replay frame showing the fault; null if no frame shows it. */
+  t_s: number | null;
   fault_scenario: string;
   severity: "critical" | "warning";
   code: string;
   detail: string;
+}
+
+const MAX_LOG_ENTRIES = 200;
+
+// Pack alerts that have a matching per-frame register flag. `onset` lists the flags that mark
+// the start of the condition; `covers` is the flag the alert row replaces in the log.
+const ALERT_FLAGS: Record<string, { onset: string[]; covers: string }> = {
+  PACK_IMBALANCE_AMBER: { onset: ["DV_AMBER", "DV_RED"], covers: "DV_AMBER" },
+  PACK_IMBALANCE_RED: { onset: ["DV_RED"], covers: "DV_RED" },
+  PACK_THERMAL_GRADIENT_AMBER: { onset: ["DT_AMBER", "DT_RED"], covers: "DT_AMBER" },
+  PACK_THERMAL_GRADIENT_RED: { onset: ["DT_RED"], covers: "DT_RED" },
+  COULOMB_DRIFT_FAULT: { onset: ["COULOMB_DRIFT"], covers: "COULOMB_DRIFT" },
+  AUTOENCODER_XAI_ANOMALY: { onset: ["AE_ANOMALY"], covers: "AE_ANOMALY" },
+};
+
+const FLAG_DETAILS: Record<string, string> = {
+  CUV_AMBER: "Cell voltage at or below 3.10 V.",
+  CUV_RED: "Cell voltage at or below 2.85 V.",
+  COV_AMBER: "Cell voltage at or above 4.18 V.",
+  COV_RED: "Cell voltage at or above 4.22 V.",
+  DV_AMBER: "Pack voltage imbalance at or above 120 mV.",
+  DV_RED: "Pack voltage imbalance at or above 200 mV.",
+  OTD_AMBER: "Cell temperature at or above 50 °C.",
+  OTD_RED: "Cell temperature at or above 60 °C.",
+  DT_AMBER: "Pack temperature spread at or above 5 °C.",
+  DT_RED: "Pack temperature spread at or above 12 °C.",
+  TFET_AMBER: "Estimated MOSFET temperature at or above 65 °C.",
+  TFET_RED: "Estimated MOSFET temperature at or above 85 °C.",
+  COULOMB_DRIFT: "EKF and Coulomb counting diverge.",
+  AE_ANOMALY: "Autoencoder reconstruction error above threshold.",
+};
+
+/** One log row per pack alert and per register flag, each stamped with its first frame. */
+function buildFaultEntries(
+  res: PackEvaluateResponse,
+  faultType: string,
+  targetCell: string,
+  mode: "live" | "replay",
+): FaultLogEntry[] {
+  const frames = res.pack_telemetry_frames ?? [];
+  const scenario = faultType === "nominal" ? "nominal" : `${faultType} (${targetCell})`;
+  const anchor = `${res.pack_cell_mapping.C4} #${res.pack_cycle_mapping?.C4 ?? "?"}`;
+  const timestamp = new Date().toLocaleTimeString();
+
+  const firstSeen = new Map<string, number>();
+  for (const frame of frames) {
+    for (const flag of frame.fault_reg_flags) {
+      if (!firstSeen.has(flag)) firstSeen.set(flag, frame.t_s);
+    }
+  }
+
+  const entry = (
+    code: string,
+    severity: FaultLogEntry["severity"],
+    detail: string,
+    t_s: number | null,
+  ): FaultLogEntry => ({
+    // Stable per scenario, so re-evaluating the same scenario does not add the row again.
+    id: `${anchor}|${scenario}|${code}`,
+    timestamp,
+    mode,
+    t_s,
+    fault_scenario: `${scenario} · ${anchor}`,
+    severity,
+    code,
+    detail,
+  });
+
+  const covered = new Set<string>();
+  const alertRows = res.pack_alerts.map((al) => {
+    const match = ALERT_FLAGS[al.code];
+    if (match) covered.add(match.covers);
+    const times = (match?.onset ?? []).flatMap((f) => firstSeen.get(f) ?? []);
+    return entry(
+      al.code,
+      al.severity === "critical" ? "critical" : "warning",
+      al.detail,
+      times.length > 0 ? Math.min(...times) : null,
+    );
+  });
+
+  const flagRows = [...firstSeen]
+    .filter(([flag]) => !covered.has(flag))
+    .map(([flag, t_s]) =>
+      entry(flag, flag.endsWith("_AMBER") ? "warning" : "critical", FLAG_DETAILS[flag] ?? flag, t_s),
+    );
+
+  return [...alertRows, ...flagRows].sort((a, b) => (a.t_s ?? Infinity) - (b.t_s ?? Infinity));
 }
 
 function statusToTone(status: "green" | "amber" | "red"): Tone {
@@ -133,6 +223,12 @@ export function PackMatrixView({
   const [error, setError] = useState<string | null>(null);
   const [faultLog, setFaultLog] = useState<FaultLogEntry[]>([]);
 
+  // Read through a ref so a response already in flight sees the mode chosen after it was sent.
+  const daqModeRef = useRef(daqMode);
+  useEffect(() => {
+    daqModeRef.current = daqMode;
+  }, [daqMode]);
+
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
@@ -150,26 +246,20 @@ export function PackMatrixView({
       .then((res) => {
         setPack(res);
         const total = res.pack_telemetry_frames?.length ?? 0;
-        if (daqMode === "live" && total > 0) {
+        const mode = daqModeRef.current;
+        if (mode === "live" && total > 0) {
           setFrameIdx(total - 1);
         } else if (total > 0) {
           setFrameIdx(faultType === "nominal" ? 0 : Math.min(total - 1, Math.floor(total * 0.65)));
         }
 
-        if (res.pack_alerts.length > 0) {
-          const now = new Date().toLocaleTimeString();
-          const latestT = res.pack_telemetry_frames?.[total - 1]?.t_s ?? 0;
-          const entries: FaultLogEntry[] = res.pack_alerts.map((al, i) => ({
-            id: `${Date.now()}-${i}-${al.code}`,
-            timestamp: now,
-            mode: daqMode,
-            t_s: latestT,
-            fault_scenario: faultType === "nominal" ? "nominal" : `${faultType} (${targetCell})`,
-            severity: al.severity === "critical" ? "critical" : "warning",
-            code: al.code,
-            detail: al.detail,
-          }));
-          setFaultLog((prev) => [...entries, ...prev].slice(0, 40));
+        const entries = buildFaultEntries(res, faultType, targetCell, mode);
+        if (entries.length > 0) {
+          setFaultLog((prev) => {
+            const logged = new Set(prev.map((r) => r.id));
+            const fresh = entries.filter((r) => !logged.has(r.id));
+            return [...fresh, ...prev].slice(0, MAX_LOG_ENTRIES);
+          });
         }
       })
       .catch((e: unknown) => {
@@ -205,8 +295,9 @@ export function PackMatrixView({
   const currentFrame: PackTelemetryFrame | null =
     frames.length > 0 ? frames[Math.min(frameIdx, frames.length - 1)] : null;
 
-  const overallStatus: "green" | "amber" | "red" = useMemo(() => {
-    if (!pack) return "green";
+  const overallStatus: "green" | "amber" | "red" | "unknown" = useMemo(() => {
+    // Never report GO without a current, successful evaluation.
+    if (!pack || loading || error) return "unknown";
     const hasCritical = pack.pack_alerts.some((a) => a.severity === "critical");
     const hasWarning = pack.pack_alerts.some((a) => a.severity === "warning");
     if (currentFrame?.status === "red" || (hasCritical && (daqMode === "live" || (currentFrame?.progress_pct ?? 0) >= 35))) {
@@ -214,10 +305,20 @@ export function PackMatrixView({
     }
     if (currentFrame?.status === "amber" || hasWarning) return "amber";
     return "green";
-  }, [pack, currentFrame, daqMode]);
+  }, [pack, loading, error, currentFrame, daqMode]);
 
   const bannerCopy =
-    overallStatus === "red"
+    overallStatus === "unknown"
+      ? error
+        ? {
+            title: "TELEMETRY ERROR",
+            sub: "Pack evaluation failed — no Go / No-Go decision is available.",
+          }
+        : {
+            title: "EVALUATING / NO TELEMETRY",
+            sub: "Waiting for pack telemetry — no Go / No-Go decision yet.",
+          }
+      : overallStatus === "red"
       ? {
           title: "NO-GO · CRITICAL PACK FAULT",
           sub: "Hard electrical, thermal, or Autoencoder XAI limit breached — abort takeoff / initiate immediate Return-to-Home.",
@@ -250,7 +351,7 @@ export function PackMatrixView({
             "timestamp,mode,elapsed_s,scenario,severity,code,detail",
             ...faultLog.map(
               (r) =>
-                `"${r.timestamp}","${r.mode}",${r.t_s},"${r.fault_scenario}","${r.severity}","${r.code}","${r.detail.replace(/"/g, '""')}"`,
+                `"${r.timestamp}","${r.mode}",${r.t_s ?? ""},"${r.fault_scenario}","${r.severity}","${r.code}","${r.detail.replace(/"/g, '""')}"`,
             ),
           ].join("\n");
 
@@ -276,15 +377,19 @@ export function PackMatrixView({
         <div
           className={cx(
             "flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3",
-            overallStatus === "red"
-              ? "border-coral-line bg-coral-bg text-coral-fg"
-              : overallStatus === "amber"
-                ? "border-amber-line bg-amber-bg text-amber-fg"
-                : "border-sage-line bg-sage-bg text-sage-fg",
+            overallStatus === "unknown"
+              ? "border-line bg-canvas text-ink-2"
+              : overallStatus === "red"
+                ? "border-coral-line bg-coral-bg text-coral-fg"
+                : overallStatus === "amber"
+                  ? "border-amber-line bg-amber-bg text-amber-fg"
+                  : "border-sage-line bg-sage-bg text-sage-fg",
           )}
         >
           <div className="flex items-start gap-2.5">
-            {overallStatus === "red" ? (
+            {overallStatus === "unknown" ? (
+              <ShieldQuestion size={20} className="mt-0.5 shrink-0" aria-hidden />
+            ) : overallStatus === "red" ? (
               <AlertOctagon size={20} className="mt-0.5 shrink-0" aria-hidden />
             ) : overallStatus === "amber" ? (
               <ShieldAlert size={20} className="mt-0.5 shrink-0" aria-hidden />
@@ -298,7 +403,9 @@ export function PackMatrixView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {currentFrame && currentFrame.fault_reg_flags.length > 0 ? (
+            {overallStatus === "unknown" ? (
+              <Badge tone="neutral">FAULT_REG · —</Badge>
+            ) : currentFrame && currentFrame.fault_reg_flags.length > 0 ? (
               currentFrame.fault_reg_flags.map((fl) => (
                 <Badge key={fl} tone={fl.endsWith("_AMBER") ? "amber" : "coral"}>
                   {fl}
@@ -779,6 +886,7 @@ export function PackMatrixView({
                   <thead>
                     <tr className="border-b border-line text-[10px] uppercase tracking-[0.05em] text-ink-mute">
                       <th className="py-1.5 pr-2">Time</th>
+                      <th className="py-1.5 pr-2">Onset</th>
                       <th className="py-1.5 pr-2">Scenario</th>
                       <th className="py-1.5 pr-2">Code</th>
                       <th className="py-1.5">Detail</th>
@@ -788,6 +896,9 @@ export function PackMatrixView({
                     {faultLog.map((row) => (
                       <tr key={row.id} className="align-top">
                         <td className="num whitespace-nowrap py-1.5 pr-2 text-ink-mute">{row.timestamp}</td>
+                        <td className="num whitespace-nowrap py-1.5 pr-2 text-ink-mute">
+                          {row.t_s === null ? "—" : `${fmt(row.t_s, 0)} s`}
+                        </td>
                         <td className="whitespace-nowrap py-1.5 pr-2 font-medium text-ink">{row.fault_scenario}</td>
                         <td className="whitespace-nowrap py-1.5 pr-2">
                           <Badge tone={statusToTone(row.severity === "critical" ? "red" : "amber")} className="!px-1.5 !py-0 !text-[10px]">

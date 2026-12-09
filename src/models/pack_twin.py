@@ -276,7 +276,6 @@ class PackDigitalTwin:
             currents = [c["current_a"] for c in raw_cells]
             v_min, v_max = min(voltages), max(voltages)
             v_mean = sum(voltages) / len(voltages)
-            v_med = float(np.median(voltages))
             t_min, t_max = min(temps), max(temps)
             mean_i = sum(currents) / len(currents)
             dv_mv = round((v_max - v_min) * 1000.0, 1)
@@ -288,7 +287,8 @@ class PackDigitalTwin:
             for bit_idx, c in enumerate(raw_cells):
                 delta_mv = round((c["voltage_v"] - v_mean) * 1000.0, 1)
                 c["delta_from_mean_mv"] = delta_mv
-                bal_active = (dv_mv >= 50.0) and (abs(c["voltage_v"] - v_med) * 1000.0 >= 40.0 or c["voltage_v"] == v_max)
+                # Passive balancing can only bleed charge, so only cells above the lowest one qualify.
+                bal_active = dv_mv >= 50.0 and round((c["voltage_v"] - v_min) * 1000.0, 1) >= 50.0
                 c["balancing"] = bool(bal_active)
                 if bal_active:
                     bal_mask |= 1 << bit_idx
