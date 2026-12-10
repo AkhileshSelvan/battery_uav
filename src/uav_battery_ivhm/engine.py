@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 
 from uav_battery_ivhm.anomaly_xai import AnomalyXAIProcessor
-from uav_battery_ivhm.config_utils import load_pack_config, resolve_artifact_path
+from uav_battery_ivhm.config_utils import load_pack_config, require_artifact, resolve_artifact_path
 from uav_battery_ivhm.daq_reader import DAQFrame, DAQReader
 from uav_battery_ivhm.feature_extractor import FeatureExtractor
 from uav_battery_ivhm.rul_particle_filter import ParticleFilterRUL, _regime_from_temp
@@ -43,21 +43,35 @@ class IVHMEngine:
         self.baseline_rdc_ohm = float(pack_cfg.get("baseline_rdc_ohm", 0.085))
         self.eol_soh_pct = float(pack_cfg.get("eol_soh_pct", 80.0))
 
-        ecm_path = resolve_artifact_path(
-            ecm_params_path or art_cfg.get("ecm_params_path", "artifacts/models/ecm_params.json"),
-            self.cfg,
+        # Explicit constructor paths win over the config's `artifacts:` section, which wins over
+        # the defaults. Resolution falls back to the bundled copies; anything still missing raises.
+        ecm_path = require_artifact(
+            resolve_artifact_path(
+                ecm_params_path or art_cfg.get("ecm_params_path", "artifacts/models/ecm_params.json"),
+                self.cfg,
+            ),
+            "ECM parameters file (ecm_params_path)",
         )
-        soh_path = resolve_artifact_path(
-            soh_model_path or art_cfg.get("soh_hybrid_nn_path", "artifacts/models/soh_hybrid_nn.pt"),
-            self.cfg,
+        soh_path = require_artifact(
+            resolve_artifact_path(
+                soh_model_path or art_cfg.get("soh_hybrid_nn_path", "artifacts/models/soh_hybrid_nn.pt"),
+                self.cfg,
+            ),
+            "SoH hybrid NN checkpoint (soh_hybrid_nn_path)",
         )
-        ae_path = resolve_artifact_path(
-            ae_model_path or art_cfg.get("autoencoder_path", "artifacts/models/autoencoder_anomaly.pt"),
-            self.cfg,
+        ae_path = require_artifact(
+            resolve_artifact_path(
+                ae_model_path or art_cfg.get("autoencoder_path", "artifacts/models/autoencoder_anomaly.pt"),
+                self.cfg,
+            ),
+            "anomaly autoencoder checkpoint (autoencoder_path)",
         )
-        pf_path = resolve_artifact_path(
-            pf_priors_path or art_cfg.get("particle_filter_path", "artifacts/models/particle_filter_rul.json"),
-            self.cfg,
+        pf_path = require_artifact(
+            resolve_artifact_path(
+                pf_priors_path or art_cfg.get("particle_filter_path", "artifacts/models/particle_filter_rul.json"),
+                self.cfg,
+            ),
+            "particle-filter RUL priors file (particle_filter_path)",
         )
 
         self.ecm = TwoRCECM.from_json(ecm_path)
@@ -77,12 +91,12 @@ class IVHMEngine:
             rest_current_threshold_a=float(self.cfg.get("thresholds", {}).get("load_current_rest_threshold_a", 0.25)),
         )
         self.soh_predictor = HybridSoHPredictor(
-            checkpoint_path=soh_path if soh_path.exists() else None,
+            checkpoint_path=soh_path,
             baseline_rdc_ohm=self.baseline_rdc_ohm,
         )
         self.anomaly_xai = AnomalyXAIProcessor(
             cfg=self.cfg,
-            ae_checkpoint_path=ae_path if ae_path.exists() else None,
+            ae_checkpoint_path=ae_path,
         )
         pf_particles = int(n_particles or mod_cfg.get("particle_filter_n_particles", 800))
         pf_seed = int(mod_cfg.get("particle_filter_seed", 42))

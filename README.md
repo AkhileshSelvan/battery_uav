@@ -81,7 +81,8 @@ Built-in safety guardrails ensure corrupted lab files or physical edge cases nev
 - `backend/` — FastAPI server (`main.py`, `routes/api.py`, `services/nasa_service.py`, `schemas/api_schemas.py`, SQLite prediction logging):
   - Core endpoints: `/api/health`, `/api/batteries`, `/api/batteries/compare`, `/api/battery/{id}/overview`, `/api/battery/{id}/history`, `/api/battery/predict`, `/api/battery/{id}/physics`, `/api/pack/evaluate`, `/api/explanations/generate`, `/api/models/performance`, `/api/predictions/history`.
 - `frontend/` — Next.js 15 + TypeScript + Tailwind + Recharts dashboard (`components/PackMatrixView.tsx`, `components/PhysicsAndPrognosticsPanel.tsx`, `components/AutoencoderXaiAndPackPanel.tsx`, `lib/labels.ts`).
-- `tests/` — Automated pytest suite (`16` tests across `test_api.py`, `test_data_and_leakage.py`, `test_models_and_nlp.py`, `test_pack_diagnostics.py`) and 4-fault injector (`fault_injector.py`).
+- `src/uav_battery_ivhm/` — Installable edge runtime package (`pip install -e .`): `DAQReader`, `IVHMEngine.step()`, feature extractor, 2RC-ECM EKF, Hybrid SoH NN, autoencoder XAI, Particle Filter RUL, and a latency profiler (`uav-ivhm-profile`). Configured by `configs/battery_pack.yaml`. See [Install the Edge IVHM Package](#4-install-the-edge-ivhm-package-uav_battery_ivhm).
+- `tests/` — Automated pytest suite (`24` tests across `test_api.py`, `test_data_and_leakage.py`, `test_models_and_nlp.py`, `test_pack_diagnostics.py`, `test_uav_battery_ivhm.py`) and 4-fault injector (`fault_injector.py`).
 - `artifacts/models/` — Pre-trained production models (`14` `.joblib` models, `soh_hybrid_nn.pt`, `autoencoder_anomaly.pt`, `ecm_params.json`, and `particle_filter_rul.json`).
 - `reports/` — Benchmark & quality audit reports ([`reports/nasa_final_model_evaluation.md`](reports/nasa_final_model_evaluation.md), [`reports/nasa_data_quality.md`](reports/nasa_data_quality.md), [`reports/nasa_dataset_exploration.md`](reports/nasa_dataset_exploration.md), [`reports/nasa_feature_dictionary.csv`](reports/nasa_feature_dictionary.csv), [`reports/nasa_model_comparison.csv`](reports/nasa_model_comparison.csv)).
 
@@ -124,3 +125,29 @@ npm run dev
 *(Or run `npm run start` after `npm run build` for production serving.)*
 
 Open **http://localhost:3000** (API docs at **http://127.0.0.1:8000/docs**).
+
+### 4. Install the Edge IVHM Package (`uav_battery_ivhm`)
+`uav_battery_ivhm` is the installable real-time health-monitoring runtime (Python `>=3.10`). From the repository root:
+```powershell
+pip install -e .            # development install (reads configs/ and artifacts/ from this checkout)
+pip install -e ".[dev]"     # + pytest
+```
+A regular `pip install .` also works outside the checkout: the build copies `configs/battery_pack.yaml` and the four runtime checkpoints from `artifacts/models/` (`ecm_params.json`, `soh_hybrid_nn.pt`, `autoencoder_anomaly.pt`, `particle_filter_rul.json`) into the wheel as bundled resources, so nothing is moved or duplicated in git. Optional extras: `.[tdms]`, `.[serial]`, `.[can]`.
+
+Minimal usage:
+```python
+from uav_battery_ivhm import IVHMEngine, DAQReader
+from uav_battery_ivhm.profiler import generate_synthetic_flight_df
+
+engine = IVHMEngine()  # or IVHMEngine(config_path=..., soh_model_path=..., ae_model_path=...)
+for frame in DAQReader(mode="replay", source=generate_synthetic_flight_df(n_steps=60)).stream():
+    result = engine.step(frame)
+print(result["status"], result["health_score"])
+```
+Artifact paths come from explicit constructor arguments, then the `artifacts:` section of the config, then the defaults, and fall back to the bundled copies. A path that still cannot be found raises `FileNotFoundError` naming the missing file.
+
+Benchmark `IVHMEngine.step()` latency, CPU and RAM with the bundled CLI:
+```powershell
+uav-ivhm-profile --steps 500 --warmup 20
+```
+Latency figures exclude the warmup frames; the first few steps in a fresh process are slower (PyTorch warm-up).

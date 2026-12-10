@@ -29,6 +29,8 @@ uav-ivhm-profile = "uav_battery_ivhm.profiler:main"
 [tool.setuptools]
 package-dir = {"" = "src"}
 include-package-data = true
+# configs/ and artifacts/models/ are copied into uav_battery_ivhm/_data/ at wheel-build
+# time by setup.py (BuildPyWithData); they are not moved or duplicated in git.
 
 [tool.setuptools.packages.find]
 where = ["src"]
